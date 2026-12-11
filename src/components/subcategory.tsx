@@ -9,6 +9,9 @@ import useBus from 'use-bus';
 
 const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryModel; query?: string }) => {
     const [isVisible, setIsVisible] = useState(false);
+    // Only a parameter the user opened by hand gets the outline; "expand all"
+    // and search open many at once, where outlines would stack up.
+    const [openedByUser, setOpenedByUser] = useState(false);
     const panelId = `panel-${subcategory.parameter}-${subcategory.title}`.replace(/[^\w-]/g, '-');
     // "parameter:dtm" marks only the parameter badge and "column:page_url" only the column name;
     // free text is marked wherever it appears.
@@ -22,24 +25,30 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
         }
     }
 
-    useBus('ui/expand', () => setIsVisible(true));
-    useBus('ui/collapse', () => setIsVisible(false));
+    useBus('ui/expand', () => { setIsVisible(true); setOpenedByUser(false); });
+    useBus('ui/collapse', () => { setIsVisible(false); setOpenedByUser(false); });
 
     // Search results open up so the matching rows are visible right away; clearing the search,
     // or a bare "parameter:" that filters nothing yet, returns to the collapsed overview.
     useEffect(() => {
         setIsVisible(isActiveSearch(query));
+        setOpenedByUser(false);
     }, [query]);
 
     return (
-        <div>
+        // A thin inset teal ring marks the open parameter; inset so it doesn't shift the layout.
+        // The last item follows the card's rounded bottom corners (12px radius minus its 1px border),
+        // otherwise the card clips the ring's square corners.
+        <div className={classNames('transition-shadow last:rounded-b-[11px]', {
+            'ring-1 ring-inset ring-primary-500/40 dark:ring-primary-400/40': isVisible && openedByUser,
+        })}>
             <h3>
                 <button
                     type="button"
-                    onClick={() => setIsVisible(!isVisible)}
+                    onClick={() => { setIsVisible(!isVisible); setOpenedByUser(!isVisible); }}
                     aria-expanded={isVisible}
                     aria-controls={panelId}
-                    className="flex items-center w-full gap-2 px-4 py-2.5 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
+                    className="flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
                 >
                     <ChevronRightIcon className={classNames('size-3.5 shrink-0 text-gray-400 transition-transform duration-200 group-hover:text-gray-600 dark:group-hover:text-gray-300', {
                         'rotate-90': isVisible,
@@ -47,11 +56,11 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     <span className="flex-1 text-sm text-gray-700 dark:text-gray-300">
                         <Highlight text={subcategory.title} query={search.text} />
                         {subcategory.required && <>
-                            <span aria-hidden="true" title="Required" className="ml-0.5 font-semibold text-primary-600 dark:text-primary-300">*</span>
+                            <span aria-hidden="true" title="Required" className="ml-0.5 font-semibold text-primary-700 dark:text-primary-300">*</span>
                             <span className="sr-only"> (required)</span>
                         </>}
                     </span>
-                    <code className="px-1.5 py-0.5 font-mono text-xs font-medium rounded-md text-primary-700 bg-primary-50 ring-1 ring-inset ring-primary-600/15 dark:text-primary-200 dark:bg-primary-400/10 dark:ring-primary-300/20">
+                    <code className="px-2 py-0.5 font-mono text-sm font-semibold rounded-md text-primary-700 bg-primary-50 ring-1 ring-inset ring-primary-600/15 dark:text-primary-200 dark:bg-primary-400/10 dark:ring-primary-300/20">
                         <Highlight text={subcategory.parameter} query={parameterHighlight} />
                     </code>
                 </button>

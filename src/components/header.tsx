@@ -5,9 +5,6 @@ import SearchBar from './searchBar';
 import { ExternalLinkIcon, GitHubIcon, MoonIcon, SunIcon } from './icons';
 import { Theme } from '../utils/theme';
 
-// Shown in the header badge; version of this cheat sheet.
-const CHEATSHEET_VERSION = "1.0.0";
-
 type Props = {
     search: string;
     onSearch: (text: string, immediate?: boolean) => void;
@@ -22,16 +19,28 @@ const iconButton = "inline-flex items-center justify-center rounded-lg size-9 te
 const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, theme, onToggleTheme }: Props) => (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/85 backdrop-blur dark:bg-gray-950/85 dark:border-gray-800">
         <div className="grid items-center max-w-screen-2xl grid-cols-[1fr_auto] gap-x-4 gap-y-3 px-4 py-3 mx-auto sm:px-6 lg:grid-cols-[1fr_minmax(0,28rem)_1fr]">
-            <Link to="/" className="flex items-center min-w-0 gap-3 rounded-md justify-self-start" aria-label="Snowplow Tracker Protocol cheat sheet, home">
-                <Logo className="w-auto h-6 text-gray-900 shrink-0 dark:text-white" aria-hidden="true" />
-                <span className="hidden h-5 border-l border-gray-300 sm:block dark:border-gray-700" />
-                <span className="items-center hidden gap-2 text-sm font-medium text-gray-600 sm:flex dark:text-gray-300 whitespace-nowrap">
-                    Cheat sheet
-                    <span className="px-1.5 py-px text-[0.6875rem] font-semibold rounded-md text-primary-700 bg-primary-50 dark:text-primary-200 dark:bg-primary-400/15 tabular-nums">
-                        v{CHEATSHEET_VERSION}
+            {/* Our own title leads; Snowplow's logo only says who the cheat sheet is for. */}
+            <div className="flex items-center min-w-0 gap-3 justify-self-start">
+                <Link to="/" className="flex flex-col min-w-0 gap-1.5 rounded-md" aria-label="Tracker Protocol cheat sheet for Snowplow, home">
+                    <span className="text-sm font-semibold leading-none tracking-tight text-gray-900 dark:text-white whitespace-nowrap">
+                        Tracker Protocol Cheat Sheet
                     </span>
-                </span>
-            </Link>
+                    <span className="flex items-center gap-1.5 text-xs leading-none text-gray-500 dark:text-gray-400">
+                        for
+                        <Logo className="w-auto h-5 text-gray-600 shrink-0 dark:text-gray-300" aria-hidden="true" />
+                    </span>
+                </Link>
+                <span className="hidden h-8 border-l border-gray-200 sm:block lg:hidden xl:block dark:border-gray-800" aria-hidden="true" />
+                <a
+                    href="https://www.hermann.digital/?utm_source=snowplow-cheatsheet&utm_medium=referral&utm_content=header"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hidden text-xs leading-tight text-gray-500 rounded sm:block lg:hidden xl:block hover:text-gray-900 dark:text-gray-400 dark:hover:text-white whitespace-nowrap"
+                >
+                    Made by<br />
+                    <span className="font-medium text-gray-700 dark:text-gray-200">David Hermann</span>
+                </a>
+            </div>
 
             <div className="col-span-2 row-start-2 lg:col-span-1 lg:row-start-1 lg:col-start-2">
                 <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} onPanelOpenChange={onSearchPanelOpenChange} />

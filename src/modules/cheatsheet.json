@@ -71,7 +71,7 @@
                 "title": "Event properties (Base64 encoded)",
                 "parameter": "ue_px",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#self-describing-event",
-                "description": "The properties of the event. Redshift stores each schema in a separate table.",
+                "description": "The properties of the event, as URL-safe Base64. Trackers send this instead of ue_pr when Base64 encoding is on (encodeBase64; JavaScript tracker v4 default: on for GET, off for POST). Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -95,7 +95,7 @@
                 "title": "Event properties",
                 "parameter": "ue_pr",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#self-describing-event",
-                "description": "The properties of the event. Redshift stores each schema in a separate table.",
+                "description": "The properties of the event, as plain JSON. Trackers send this instead of ue_px when Base64 encoding is off (encodeBase64; JavaScript tracker v4 default for POST). Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -125,7 +125,7 @@
                 "title": "Event entities (Base64 encoded)",
                 "parameter": "cx",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#custom-entities",
-                "description": "An array of custom contexts / entities. Redshift stores each schema in a separate table.",
+                "description": "An array of custom contexts / entities, as URL-safe Base64. Trackers send this instead of co when Base64 encoding is on (encodeBase64; JavaScript tracker v4 default: on for GET, off for POST). Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -141,7 +141,7 @@
                     ],
                     [
                         "example value:",
-                        "eyJzY2hlbWEiOiJpZ2x1OmNvbS5zbm93cGxvd2FuYWx5dGljcy5zbm93cGxvdy9jb250ZXh0cy9qc29uc2NoZW1hLzEtMC0wIiwiZGF0YSI6W3sic2NoZW1hIjoiaWdsdTpjb20ubXlfY29tcGFueS91c2VyL2pzb25zY2hlbWEvMS0wLTAiLCJkYXRhIjp7ImZiX3VpZCI6Ijk5OTl4eXoifX1dfQ"
+                        "eyJzY2hlbWEiOiJpZ2x1OmNvbS5zbm93cGxvd2FuYWx5dGljcy5zbm93cGxvdy9jb250ZXh0cy9qc29uc2NoZW1hLzEtMC0wIiwiZGF0YSI6W3sic2NoZW1hIjoiaWdsdTpjb20uc25vd3Bsb3dhbmFseXRpY3Muc25vd3Bsb3cvY2xpZW50X3NpZGVfYm90X2RldGVjdGlvbi9qc29uc2NoZW1hLzEtMC0wIiwiZGF0YSI6eyJib3QiOmZhbHNlLCJraW5kIjpudWxsfX1dfQ"
                     ]
                 ]
             },
@@ -149,7 +149,7 @@
                 "title": "Event entities",
                 "parameter": "co",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#custom-entities",
-                "description": "An array of custom contexts / entities. Redshift stores each schema in a separate table.",
+                "description": "An array of custom contexts / entities, as plain JSON. Trackers send this instead of cx when Base64 encoding is off (encodeBase64; JavaScript tracker v4 default for POST). Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -165,7 +165,7 @@
                     ],
                     [
                         "example value:",
-                        "{\"schema\":\"iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0\",\"data\":[{\"schema\":\"iglu:com.my_company/user/jsonschema/1-0-0\",\"data\":{\"fb_uid\":\"9999xyz\"}}]}"
+                        "{\"schema\":\"iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0\",\"data\":[{\"schema\":\"iglu:com.snowplowanalytics.snowplow/client_side_bot_detection/jsonschema/1-0-0\",\"data\":{\"bot\":false,\"kind\":null}}]}"
                     ]
                 ]
             }
@@ -274,7 +274,7 @@
                     ],
                     [
                         "example value:",
-                        "js-3.0.0"
+                        "js-4.10.3"
                     ]
                 ]
             }
