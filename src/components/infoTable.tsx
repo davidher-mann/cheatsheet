@@ -23,7 +23,14 @@ const toLabel = (key: string): string => {
 // Keeps the toast short for long Base64 / URL-encoded examples.
 const preview = (text: string): string => text.length > 40 ? text.slice(0, 37) + '…' : text;
 
-const InfoTable = ({ table, query = '' }: { table: string[][]; query?: string }) => {
+type Props = {
+    table: string[][];
+    query?: string;
+    // Per row label, text to mark instead of `query` (used by "column:" searches).
+    rowHighlights?: Record<string, string>;
+};
+
+const InfoTable = ({ table, query = '', rowHighlights = {} }: Props) => {
     const [showToast, setShowToast] = useState(false);
     const [toastText, setToastText] = useState("");
     const [isError, setIsError] = useState(false);
@@ -72,7 +79,7 @@ const InfoTable = ({ table, query = '' }: { table: string[][]; query?: string })
                                 <span className="text-xs text-gray-500 dark:text-gray-400">{toLabel(key)}</span>
                                 {/* break-all: long Base64 / URL-encoded examples must wrap, otherwise they widen the whole layout */}
                                 <span className="font-mono text-[0.8125rem] leading-5 text-gray-900 break-all dark:text-gray-100">
-                                    <Highlight text={value} query={query} />
+                                    <Highlight text={value} query={rowHighlights[key] ?? query} />
                                 </span>
                                 <span className={classNames('self-center transition-opacity', copied
                                     ? 'text-emerald-600 dark:text-emerald-400'
