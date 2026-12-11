@@ -37,7 +37,7 @@ describe('SearchBar', () => {
         expect(input).toHaveFocus();
         expect(panel()).not.toBeInTheDocument();
         expect(input).toHaveAttribute('aria-expanded', 'false');
-        expect(input).toHaveAccessibleDescription('Use parameter: or column: for an exact match, for example parameter:dtm. Matching names are suggested as you type.');
+        expect(input).toHaveAccessibleDescription('Use parameter: or column: for an exact match, for example parameter:url. Matching names are suggested as you type.');
     });
 
     test('opens the tips on click', async () => {

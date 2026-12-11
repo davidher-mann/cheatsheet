@@ -23,8 +23,8 @@ const HELP_ID = 'search-help';
 
 // `operator` is what clicking the row (or Tab, or Arrow keys + Enter) puts into the field.
 const TIPS: { operator?: string; value: string; description: React.ReactNode }[] = [
-    { value: 'dtm', description: 'Names, descriptions, columns and examples' },
-    { operator: 'parameter:', value: 'dtm', description: <>Only the parameter named exactly <code className="font-mono">dtm</code></> },
+    { value: 'timestamp', description: 'Any word from names, descriptions, columns and examples' },
+    { operator: 'parameter:', value: 'url', description: <>Only the parameter named exactly <code className="font-mono">url</code></> },
     { operator: 'column:', value: 'page_url', description: 'Only the parameter stored in that column' },
 ];
 const OPERATOR_TIPS = TIPS.filter(tip => tip.operator);
@@ -197,7 +197,7 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
                 aria-controls={showHint ? OPTIONS_ID : undefined}
                 aria-activedescendant={activeOption?.id}
                 aria-describedby={HELP_ID}
-                placeholder="Search, e.g. dtm or parameter:dtm"
+                placeholder="Search, e.g. timestamp or parameter:url"
                 autoComplete="off"
                 spellCheck={false}
                 value={value}
@@ -237,7 +237,7 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
                 }}
                 className="w-full h-10 text-sm text-gray-900 placeholder-gray-400 bg-gray-100 border-transparent rounded-lg pl-9 pr-10 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500 dark:border-gray-800 focus:bg-white dark:focus:bg-gray-950 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus-visible:ring-offset-0"
             />
-            <span id={HELP_ID} className="sr-only">Use parameter: or column: for an exact match, for example parameter:dtm. Matching names are suggested as you type.</span>
+            <span id={HELP_ID} className="sr-only">Use parameter: or column: for an exact match, for example parameter:url. Matching names are suggested as you type.</span>
             {value ? (
                 <button
                     type="button"
