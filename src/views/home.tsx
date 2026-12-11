@@ -4,7 +4,7 @@ import { dispatch } from 'use-bus';
 import Category from '../modules/models/category';
 import cheatsheetData from '../modules/cheatsheet.json';
 import docsCheck from '../modules/docs-check.json';
-import { filterCheatsheet } from '../utils/filterCheatsheet';
+import { OPERATORS, filterCheatsheet, isActiveSearch, parseQuery } from '../utils/filterCheatsheet';
 import { formatCheckDate } from '../utils/formatCheckDate';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
@@ -25,15 +25,21 @@ const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-
 const Home = () => {
     const [input, setInput] = useState('');
     const [query, setQuery] = useState('');
+    const [searchPanelOpen, setSearchPanelOpen] = useState(false);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
     useEffect(() => applyTheme(theme), [theme]);
 
     // Filtering redraws many elements, so short queries wait for a typing pause
-    // instead of re-rendering on every keystroke.
+    // instead of re-rendering on every keystroke. Operator queries wait too, including while the
+    // operator itself is typed: "colum" and "column:pag" match nothing yet, and would flash
+    // "No parameters match".
     useEffect(() => {
         const text = input.trim();
-        if (text.length === 0 || text.length >= 5) {
+        const typed = text.toLowerCase();
+        const isOperator = text.length > 0 && (parseQuery(text).text === ''
+            || OPERATORS.some(operator => `${operator}:`.startsWith(typed)));
+        if (text.length === 0 || (text.length >= 5 && !isOperator)) {
             setQuery(text);
             return;
         }
@@ -43,14 +49,25 @@ const Home = () => {
 
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);
+    // A bare "parameter:" filters nothing yet: the page stays the overview, without "60 of 60 match".
+    const searching = isActiveSearch(query);
+    // While the search panel still offers a way to finish the search ("column:con" → contexts_…),
+    // "No parameters match" would only report a half-typed name: hold it back until the panel closes.
+    const awaitingPick = searchPanelOpen && searching && matches === 0;
     const clearSearch = () => setInput('');
+    // A value picked from the suggestions is a finished search: show its result at once.
+    const search = (text: string, immediate = false) => {
+        setInput(text);
+        if (immediate) setQuery(text.trim());
+    };
 
     return (
         <div className="flex flex-col min-h-screen font-sans">
             <Header
                 search={input}
-                onSearch={setInput}
+                onSearch={search}
                 onClearSearch={clearSearch}
+                onSearchPanelOpenChange={setSearchPanelOpen}
                 theme={theme}
                 onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             />
@@ -81,7 +98,9 @@ const Home = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <p className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
-                        {query
+                        {awaitingPick
+                            ? <>Keep typing or pick a suggestion</>
+                            : searching
                             ? <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{matches}</span> of {TOTAL_PARAMETERS} parameters match “{query}”</>
                             : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-700 dark:text-primary-300">*</span> required</span></>}
                     </p>
@@ -97,7 +116,7 @@ const Home = () => {
                     </div>}
                 </div>
 
-                <Categories cheatsheet={cheatsheet} query={query} onClearSearch={clearSearch} />
+                {!awaitingPick && <Categories cheatsheet={cheatsheet} query={query} onClearSearch={clearSearch} />}
             </main>
 
             <Footer />

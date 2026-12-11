@@ -17,7 +17,7 @@ const Categories = ({ cheatsheet, query = '', onClearSearch }: { cheatsheet: Cat
                 </div>
                 <p className="font-medium text-gray-900 dark:text-gray-100">No parameters match “{query}”</p>
                 <p className="max-w-sm mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Try a parameter like <code className="font-mono">dtm</code>, a column like <code className="font-mono">user_id</code>, or a word from a description.
+                    Try a word like <code className="font-mono">timestamp</code>, a parameter like <code className="font-mono">url</code> or a column like <code className="font-mono">user_id</code>. Use <code className="font-mono">parameter:url</code> or <code className="font-mono">column:page_url</code> for an exact match.
                 </p>
                 <button
                     type="button"
