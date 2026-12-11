@@ -6,7 +6,7 @@ import Home from './home';
 // use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
 jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
 
-const status = () => screen.getByText(/parameters (in|match)/).textContent;
+const status = () => document.querySelector('[aria-live="polite"]')?.textContent;
 
 describe('Home search debounce', () => {
     beforeEach(() => {
@@ -41,5 +41,12 @@ describe('Home search debounce', () => {
         expect(screen.queryByText(/No parameters match/)).not.toBeInTheDocument();
         act(() => { jest.advanceTimersByTime(300); });
         expect(screen.getByText(/No parameters match/)).toBeInTheDocument();
+    });
+
+    test('a partly typed operator waits too', () => {
+        search('colum');
+        expect(status()).toMatch(/parameters in/);
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(status()).toMatch(/parameters match “colum”/);
     });
 });
