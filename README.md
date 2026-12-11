@@ -24,3 +24,12 @@ yarn start
 ```
 yarn build
 ```
+
+### For AI agents and scripts
+`yarn build` also writes machine-readable copies of the cheat sheet (see `scripts/build-llms.js`):
+
+- `/llms.txt`: a short index in the [llms.txt](https://llmstxt.org) format
+- `/llms-full.txt`: every parameter as Markdown
+- `/cheatsheet.json`: the data the page is built from
+
+`public/_headers` lets any site fetch them (CORS).
