@@ -144,13 +144,25 @@ describe('SearchBar', () => {
         expect(screen.getAllByRole('option').length).toBeGreaterThan(50);
     });
 
-    test('suggests the parameters matching the typed text, starting ones first, with their title', async () => {
+    test('suggests the parameters starting with the typed text, with their title', async () => {
         const { user, input } = setup();
         await user.type(input, 'parameter:tr_');
         const options = screen.getAllByRole('option');
         expect(options[0]).toHaveTextContent('tr_id');
         expect(options[0]).toHaveTextContent('Order ID');
         expect(options.every(option => option.textContent!.includes('tr_'))).toBe(true);
+    });
+
+    test('suggests a later word of a column name, but no later part of a parameter code', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:co');
+        expect(screen.getAllByRole('option').map(option => option.textContent)).not.toEqual(expect.arrayContaining([expect.stringContaining('tr_co')]));
+        await user.clear(input);
+        await user.type(input, 'column:id');
+        expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(expect.arrayContaining([
+            expect.stringContaining('event_id'),
+            expect.stringContaining('domain_userid'),
+        ]));
     });
 
     test('Tab completes the first suggestion and shows its result at once', async () => {

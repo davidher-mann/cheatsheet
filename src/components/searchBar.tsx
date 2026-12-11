@@ -76,7 +76,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
 
     const completion = operatorFor(value);
     const typedOperator = splitOperator(value);
-    const suggestions = typedOperator ? suggestValues(VALUES[typedOperator.operator], typedOperator.value) : [];
+    const suggestions = typedOperator ? suggestValues(VALUES[typedOperator.operator], typedOperator.value, typedOperator.operator) : [];
     const options: Option[] = typedOperator
         ? suggestions.map((suggestion, index) => ({
             id: `search-value-${index}`,

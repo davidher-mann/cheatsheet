@@ -153,30 +153,67 @@ describe('value suggestions', () => {
         expect(columns[5]).toEqual({ value: 'contexts_<vendor>_<name>_<major>', insert: 'contexts_', complete: false, title: 'Contexts' });
     });
 
-    test('puts names starting with the typed text before names containing it, ignoring case', () => {
+    test('offers names starting with the typed text, ignoring case', () => {
         const parameters = operatorValues(sheet, 'parameter');
-        expect(suggestValues(parameters, '').map(s => s.value)).toHaveLength(7);
-        expect(suggestValues(parameters, 'C').map(s => s.value)).toEqual(['cookie', 'Cookie', 'cx_first', 'cx']);
-        expect(suggestValues(operatorValues(sheet, 'column'), 'id').map(s => s.value)).toEqual(['event_id', 'doc_width']);
+        expect(suggestValues(parameters, '', 'parameter').map(s => s.value)).toHaveLength(7);
+        expect(suggestValues(parameters, 'C', 'parameter').map(s => s.value)).toEqual(['cookie', 'Cookie', 'cx_first', 'cx']);
     });
 
-    test('leaves out the name typed exactly', () => {
+    test('offers a parameter containing the text elsewhere only when none starts with it', () => {
         const parameters = operatorValues(sheet, 'parameter');
-        expect(suggestValues(parameters, 'e').map(s => s.value)).toEqual(['eid', 'cookie', 'Cookie']);
-        expect(suggestValues(parameters, 'cookie').map(s => s.value)).toEqual(['Cookie']);
+        // "e" would otherwise also offer cookie and Cookie.
+        expect(suggestValues(parameters, 'e', 'parameter').map(s => s.value)).toEqual(['eid']);
+        expect(suggestValues(parameters, 'id', 'parameter').map(s => s.value)).toEqual(['eid']);
+        expect(suggestValues(parameters, 'x', 'parameter').map(s => s.value)).toEqual(['cx_first', 'cx']);
+    });
+
+    test('leaves out the name typed exactly, with its case', () => {
+        const parameters = operatorValues(sheet, 'parameter');
+        expect(suggestValues(parameters, 'e', 'parameter').map(s => s.value)).toEqual(['eid']);
+        expect(suggestValues(parameters, 'cookie', 'parameter').map(s => s.value)).toEqual(['Cookie']);
+    });
+
+    test('a whole name typed exactly starts with itself, so names merely containing it are not offered', () => {
+        const parameters = ['uid', 'duid', 'tnuid'].map(name => ({ value: name, insert: name, complete: true, title: name }));
+        expect(suggestValues(parameters, 'uid', 'parameter')).toEqual([]);
+        expect(suggestValues(parameters, 'ui', 'parameter').map(s => s.value)).toEqual(['uid']);
+    });
+
+    test('offers column names with a later word starting with the text after those starting with it', () => {
+        const columns = operatorValues(sheet, 'column');
+        expect(suggestValues(columns, 'co', 'column').map(s => s.value)).toEqual(['contexts_<vendor>_<name>_<major>', 'br_cookies']);
+        expect(suggestValues(columns, 'id', 'column').map(s => s.value)).toEqual(['event_id']);
+        expect(suggestValues(columns, 'W', 'column').map(s => s.value)).toEqual(['doc_width']);
+        // Only when no word starts with it, the names containing it.
+        expect(suggestValues(columns, 'idth', 'column').map(s => s.value)).toEqual(['doc_width']);
+    });
+
+    test('counts the id in a joined userid as a word of its own', () => {
+        const columns = ['event_id', 'domain_userid', 'domain_sessionid', 'width_id_x', 'useridx'].map(name => ({ value: name, insert: name, complete: true, title: name }));
+        expect(suggestValues(columns, 'id', 'column').map(s => s.value)).toEqual(['event_id', 'domain_userid', 'width_id_x']);
+        expect(suggestValues(columns, 'user', 'column').map(s => s.value)).toEqual(['useridx', 'domain_userid']);
+        expect(suggestValues(columns, 'user_id', 'column')).toEqual([]);
+        expect(suggestValues(columns, 'id', 'parameter').map(s => s.value)).toEqual(['event_id', 'domain_userid', 'domain_sessionid', 'width_id_x', 'useridx']);
+    });
+
+    test('in the real data, "parameter:co" offers no tr_co and "parameter:e" only names starting with e', () => {
+        const cheatsheet = require('../modules/cheatsheet.json');
+        const parameters = operatorValues(cheatsheet, 'parameter');
+        expect(suggestValues(parameters, 'co', 'parameter').map(s => s.value)).not.toContain('tr_co');
+        expect(suggestValues(parameters, 'e', 'parameter').every(s => s.value.toLowerCase().startsWith('e'))).toBe(true);
     });
 
     test('keeps a template while the rest of the name is typed, picking it then changes nothing', () => {
         const columns = operatorValues(sheet, 'column');
         const template = { value: 'contexts_<vendor>_<name>_<major>', complete: false, title: 'Contexts' };
-        expect(suggestValues(columns, 'contexts_')).toEqual([{ ...template, insert: 'contexts_' }]);
-        expect(suggestValues(columns, 'contexts_com_acme')).toEqual([{ ...template, insert: 'contexts_com_acme' }]);
-        expect(suggestValues(columns, 'Contexts_Com')).toEqual([{ ...template, insert: 'Contexts_Com' }]);
+        expect(suggestValues(columns, 'contexts_', 'column')).toEqual([{ ...template, insert: 'contexts_' }]);
+        expect(suggestValues(columns, 'contexts_com_acme', 'column')).toEqual([{ ...template, insert: 'contexts_com_acme' }]);
+        expect(suggestValues(columns, 'Contexts_Com', 'column')).toEqual([{ ...template, insert: 'Contexts_Com' }]);
         // Before its fixed start is typed, picking it inserts that start.
-        expect(suggestValues(columns, 'contexts')).toEqual([{ ...template, insert: 'contexts_' }]);
+        expect(suggestValues(columns, 'contexts', 'column')).toEqual([{ ...template, insert: 'contexts_' }]);
         // Once the name fills the whole template, it is no longer suggested.
-        expect(suggestValues(columns, 'contexts_com_acme_cart_1')).toEqual([]);
-        expect(suggestValues(columns, 'Contexts_Com_Acme_Cart_1')).toEqual([]);
+        expect(suggestValues(columns, 'contexts_com_acme_cart_1', 'column')).toEqual([]);
+        expect(suggestValues(columns, 'Contexts_Com_Acme_Cart_1', 'column')).toEqual([]);
     });
 });
 
