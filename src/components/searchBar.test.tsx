@@ -144,7 +144,7 @@ describe('SearchBar', () => {
         expect(screen.getAllByRole('option').length).toBeGreaterThan(50);
     });
 
-    test('suggests the parameters matching the typed text, starting ones first, with their title', async () => {
+    test('suggests the parameters starting with the typed text, with their title', async () => {
         const { user, input } = setup();
         await user.type(input, 'parameter:tr_');
         const options = screen.getAllByRole('option');

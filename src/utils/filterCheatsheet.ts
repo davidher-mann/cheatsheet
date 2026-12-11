@@ -84,23 +84,42 @@ export const operatorValues = (cheatsheet: Category[], operator: Operator): Sugg
     return Array.from(byName.values());
 };
 
-// The values that start with the typed text, then those that contain it elsewhere, ignoring case.
+// Whether a word of a snake_case name other than the first starts with `wanted`: "url" in "page_url".
+const startsLaterWord = (name: string, wanted: string): boolean => {
+    for (let underscore = name.indexOf('_'); underscore >= 0; underscore = name.indexOf('_', underscore + 1)) {
+        if (name.startsWith(wanted, underscore + 1)) return true;
+    }
+    return false;
+};
+
+// The values that start with the typed text, ignoring case. Column names are made of words, so for
+// columns the names with a later word starting with it follow ("co" → br_cookies, tr_country).
+// Parameter names are short codes, where a later part is no word: "co" does not offer tr_co.
+// Only when no name starts like that are the names containing the text anywhere offered, so
+// "parameter:id" still finds eid and duid, without "parameter:e" offering every name with an "e".
 // Leaves out the whole name typed exactly, as picking it would change nothing.
 // A template whose fixed start is already typed ("contexts_com_acme" for
 // "contexts_<vendor>_<name>_<major>") comes first and stays while the rest of the name is typed,
 // as a reminder of its shape; its `insert` is then what is typed, so picking it changes nothing.
 // Once the typed name fills the whole template ("contexts_com_acme_cart_1") it is left out, so the
 // panel can close over the results like after any other whole name.
-export const suggestValues = (values: Suggestion[], typed: string): Suggestion[] => {
+export const suggestValues = (values: Suggestion[], typed: string, operator: Operator): Suggestion[] => {
     const wanted = typed.toLowerCase();
+    const name = (suggestion: Suggestion) => suggestion.value.toLowerCase();
     const isStarted = (suggestion: Suggestion) => !suggestion.complete && wanted.startsWith(suggestion.insert.toLowerCase());
+    const starts = (suggestion: Suggestion) => name(suggestion).startsWith(wanted);
+    const startsWord = (suggestion: Suggestion) => operator === 'column' && startsLaterWord(name(suggestion), wanted);
+
     const started = values
         .filter(suggestion => isStarted(suggestion) && matchingColumnName(suggestion.value, typed) === undefined)
         .map(suggestion => ({ ...suggestion, insert: typed }));
     const candidates = values.filter(suggestion => !isStarted(suggestion) && !(suggestion.complete && suggestion.insert === typed));
-    const starting = candidates.filter(suggestion => suggestion.value.toLowerCase().startsWith(wanted));
-    const containing = candidates.filter(suggestion => !starting.includes(suggestion) && suggestion.value.toLowerCase().includes(wanted));
-    return [...started, ...starting, ...containing];
+    const starting = candidates.filter(starts);
+    const wordStarting = candidates.filter(suggestion => !starts(suggestion) && startsWord(suggestion));
+    // The name typed exactly counts too: after "parameter:url" nothing containing "url" is offered.
+    const anyStarts = values.some(suggestion => isStarted(suggestion) || starts(suggestion) || startsWord(suggestion));
+    const containing = anyStarts ? [] : candidates.filter(suggestion => name(suggestion).includes(wanted));
+    return [...started, ...starting, ...wordStarting, ...containing];
 };
 
 const operatorMatches = (subcategory: Subcategory, operator: Operator, value: string, exactCase: boolean): boolean => {
