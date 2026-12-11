@@ -12,13 +12,14 @@ type Props = {
     search: string;
     onSearch: (text: string, immediate?: boolean) => void;
     onClearSearch: () => void;
+    onSearchPanelOpenChange?: (open: boolean) => void;
     theme: Theme;
     onToggleTheme: () => void;
 };
 
 const iconButton = "inline-flex items-center justify-center rounded-lg size-9 text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
-const Header = ({ search, onSearch, onClearSearch, theme, onToggleTheme }: Props) => (
+const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, theme, onToggleTheme }: Props) => (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/85 backdrop-blur dark:bg-gray-950/85 dark:border-gray-800">
         <div className="grid items-center max-w-screen-2xl grid-cols-[1fr_auto] gap-x-4 gap-y-3 px-4 py-3 mx-auto sm:px-6 lg:grid-cols-[1fr_minmax(0,28rem)_1fr]">
             <Link to="/" className="flex items-center min-w-0 gap-3 rounded-md justify-self-start" aria-label="Snowplow Tracker Protocol cheat sheet, home">
@@ -33,7 +34,7 @@ const Header = ({ search, onSearch, onClearSearch, theme, onToggleTheme }: Props
             </Link>
 
             <div className="col-span-2 row-start-2 lg:col-span-1 lg:row-start-1 lg:col-start-2">
-                <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} />
+                <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} onPanelOpenChange={onSearchPanelOpenChange} />
             </div>
 
             <nav className="flex items-center gap-1 justify-self-end" aria-label="External links">

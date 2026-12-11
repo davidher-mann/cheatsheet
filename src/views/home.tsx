@@ -25,6 +25,7 @@ const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-
 const Home = () => {
     const [input, setInput] = useState('');
     const [query, setQuery] = useState('');
+    const [searchPanelOpen, setSearchPanelOpen] = useState(false);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
     useEffect(() => applyTheme(theme), [theme]);
@@ -48,6 +49,9 @@ const Home = () => {
 
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);
+    // While the search panel still offers a way to finish the search ("column:con" → contexts_…),
+    // "No parameters match" would only report a half-typed name: hold it back until the panel closes.
+    const awaitingPick = searchPanelOpen && query !== '' && matches === 0;
     const clearSearch = () => setInput('');
     // A value picked from the suggestions is a finished search: show its result at once.
     const search = (text: string, immediate = false) => {
@@ -61,6 +65,7 @@ const Home = () => {
                 search={input}
                 onSearch={search}
                 onClearSearch={clearSearch}
+                onSearchPanelOpenChange={setSearchPanelOpen}
                 theme={theme}
                 onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             />
@@ -91,7 +96,9 @@ const Home = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <p className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
-                        {query
+                        {awaitingPick
+                            ? <>Keep typing or pick a suggestion</>
+                            : query
                             ? <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{matches}</span> of {TOTAL_PARAMETERS} parameters match “{query}”</>
                             : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-600 dark:text-primary-300">*</span> required</span></>}
                     </p>
@@ -107,7 +114,7 @@ const Home = () => {
                     </div>}
                 </div>
 
-                <Categories cheatsheet={cheatsheet} query={query} onClearSearch={clearSearch} />
+                {!awaitingPick && <Categories cheatsheet={cheatsheet} query={query} onClearSearch={clearSearch} />}
             </main>
 
             <Footer />

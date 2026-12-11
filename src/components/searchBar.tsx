@@ -12,6 +12,9 @@ type Props = {
     // so the results needn't wait for a typing pause.
     onChange: (text: string, immediate?: boolean) => void;
     onClear: () => void;
+    // Told whenever the panel under the field opens or closes, so the page can hold back its
+    // "No parameters match" while the panel still offers a way to finish the search.
+    onPanelOpenChange?: (open: boolean) => void;
 };
 
 const isTyping = (target: EventTarget | null) =>
@@ -59,7 +62,7 @@ export const operatorFor = (value: string): string | undefined => {
 // "parameter:" or "column:" it suggests the names that match what is typed after it.
 // It opens on click, typing or "/", never on focus alone: the field is focused on load and
 // again whenever the window regains focus, and the panel must not pop up over the page then.
-const SearchBar = ({ value, onChange, onClear }: Props) => {
+const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const [hintOpen, setHintOpen] = useState(false);
     // Index into `options` of the row picked with the arrow keys, -1 for none.
@@ -113,6 +116,8 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
     }, []);
+
+    useEffect(() => onPanelOpenChange?.(showHint), [showHint, onPanelOpenChange]);
 
     // Keep the row picked with the arrow keys in view when the list scrolls.
     const activeId = activeOption?.id;

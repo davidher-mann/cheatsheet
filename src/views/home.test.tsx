@@ -36,7 +36,7 @@ describe('Home search debounce', () => {
     });
 
     test('an operator query waits too, so a partial value does not flash "No parameters match"', () => {
-        search('column:pag');
+        search('column:zzz');
         expect(status()).toMatch(/parameters in/);
         expect(screen.queryByText(/No parameters match/)).not.toBeInTheDocument();
         act(() => { jest.advanceTimersByTime(300); });
@@ -47,7 +47,8 @@ describe('Home search debounce', () => {
         search('colum');
         expect(status()).toMatch(/parameters in/);
         act(() => { jest.advanceTimersByTime(300); });
-        expect(status()).toMatch(/parameters match “colum”/);
+        // The panel offers "column:", so no "0 of 60 match" for the half-typed operator.
+        expect(status()).toBe('Keep typing or pick a suggestion');
     });
 
     test('a value picked from the suggestions filters at once', () => {
@@ -55,5 +56,22 @@ describe('Home search debounce', () => {
         const input = screen.getByRole('combobox', { name: 'Search parameters' });
         fireEvent.keyDown(input, { key: 'Tab' });
         expect(status()).toMatch(/1 of \d+ parameters match “parameter:dtm”/);
+    });
+
+    test('"No parameters match" waits while the search panel offers a way to finish the search', () => {
+        search('column:con');
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(screen.queryByText(/No parameters match/)).not.toBeInTheDocument();
+        expect(status()).toBe('Keep typing or pick a suggestion');
+        const input = screen.getByRole('combobox', { name: 'Search parameters' });
+        fireEvent.keyDown(input, { key: 'Escape' });
+        expect(screen.getByText(/No parameters match/)).toBeInTheDocument();
+        expect(status()).toMatch(/0 of \d+ parameters match “column:con”/);
+    });
+
+    test('"No parameters match" shows when the panel has nothing to offer', () => {
+        search('parameter:zzz');
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(screen.getByText(/No parameters match/)).toBeInTheDocument();
     });
 });
