@@ -165,8 +165,18 @@ describe('value suggestions', () => {
         expect(suggestValues(parameters, 'e', 'parameter').map(s => s.value)).toEqual(['eid']);
         expect(suggestValues(parameters, 'id', 'parameter').map(s => s.value)).toEqual(['eid']);
         expect(suggestValues(parameters, 'x', 'parameter').map(s => s.value)).toEqual(['cx_first', 'cx']);
-        // A whole name typed exactly starts with itself, so nothing merely containing it follows.
-        expect(suggestValues(parameters, 'ds', 'parameter')).toEqual([]);
+    });
+
+    test('leaves out the name typed exactly, with its case', () => {
+        const parameters = operatorValues(sheet, 'parameter');
+        expect(suggestValues(parameters, 'e', 'parameter').map(s => s.value)).toEqual(['eid']);
+        expect(suggestValues(parameters, 'cookie', 'parameter').map(s => s.value)).toEqual(['Cookie']);
+    });
+
+    test('a whole name typed exactly starts with itself, so names merely containing it are not offered', () => {
+        const parameters = ['uid', 'duid', 'tnuid'].map(name => ({ value: name, insert: name, complete: true, title: name }));
+        expect(suggestValues(parameters, 'uid', 'parameter')).toEqual([]);
+        expect(suggestValues(parameters, 'ui', 'parameter').map(s => s.value)).toEqual(['uid']);
     });
 
     test('offers column names with a later word starting with the text after those starting with it', () => {

@@ -153,6 +153,18 @@ describe('SearchBar', () => {
         expect(options.every(option => option.textContent!.includes('tr_'))).toBe(true);
     });
 
+    test('suggests a later word of a column name, but no later part of a parameter code', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:co');
+        expect(screen.getAllByRole('option').map(option => option.textContent)).not.toEqual(expect.arrayContaining([expect.stringContaining('tr_co')]));
+        await user.clear(input);
+        await user.type(input, 'column:id');
+        expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(expect.arrayContaining([
+            expect.stringContaining('event_id'),
+            expect.stringContaining('domain_userid'),
+        ]));
+    });
+
     test('Tab completes the first suggestion and shows its result at once', async () => {
         const { user, input } = setup();
         await user.type(input, 'parameter:dt');
