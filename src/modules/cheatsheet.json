@@ -885,7 +885,7 @@
                 "title": "Anonymous mode",
                 "parameter": "SP-Anonymous",
                 "link": "https://docs.snowplow.io/docs/events/anonymous-tracking/#server-side-anonymization",
-                "description": "Server-side anonymization, POST only. The Collector doesn't capture the IP address or use its cookie, and sets network_userid to 00000000-0000-0000-0000-000000000000.",
+                "description": "Server-side anonymization, POST only. The Collector doesn't capture the IP address, sets network_userid to 00000000-0000-0000-0000-000000000000 and deletes an existing sp cookie. domain_userid and user_id are removed by the tracker's client-side anonymization, which the JavaScript tracker always turns on with this header.",
                 "table": [
                     [
                         "header:",
