@@ -68,6 +68,20 @@ describe('Category component', () => {
         expect(container).toBeEmptyDOMElement();
     });
 
+    test('marks required parameters with an asterisk and a screen reader label', () => {
+        render(<Category category={{
+            title: 'Events',
+            link: 'https://example.com',
+            content: [
+                { title: 'Event', parameter: 'e', link: 'https://example.com', description: '', required: true, table: [['type:', 'string']] },
+                { title: 'Namespace', parameter: 'tna', link: 'https://example.com', description: '', table: [['type:', 'string']] },
+            ],
+        }} />);
+        expect(screen.getByRole('button', { name: /^Event\s*\*?\s*\(required\)/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Namespace/ })).not.toHaveTextContent('required');
+        expect(screen.getAllByText('*')).toHaveLength(1);
+    });
+
     test('opens subcategories while searching and highlights the match', () => {
         render(<Category category={{
             title: 'Timestamps',

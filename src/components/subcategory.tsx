@@ -34,6 +34,10 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     })} />
                     <span className="flex-1 text-sm text-gray-700 dark:text-gray-300">
                         <Highlight text={subcategory.title} query={query} />
+                        {subcategory.required && <>
+                            <span aria-hidden="true" title="Required" className="ml-0.5 font-semibold text-primary-600 dark:text-primary-300">*</span>
+                            <span className="sr-only"> (required)</span>
+                        </>}
                     </span>
                     <code className="px-1.5 py-0.5 font-mono text-xs font-medium rounded-md text-primary-700 bg-primary-50 ring-1 ring-inset ring-primary-600/15 dark:text-primary-200 dark:bg-primary-400/10 dark:ring-primary-300/20">
                         <Highlight text={subcategory.parameter} query={query} />

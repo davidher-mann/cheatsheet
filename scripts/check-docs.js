@@ -4,16 +4,22 @@
 // the cheat sheet gives the type of the value the tracker sends (dtm is an integer
 // of milliseconds), the docs give the warehouse column's type (a timestamp).
 // Run with: yarn check-docs (Node 18+, no dependencies).
+// When nothing differs, it writes today's date to src/modules/docs-check.json,
+// which the page shows as "last checked"; commit that file with the content.
 
+const fs = require('fs');
 const path = require('path');
 
-const DOCS_URL = 'https://docs.snowplow.io/docs/fundamentals/canonical-event/';
+const CHECKED_FILE = path.join(__dirname, '../src/modules/docs-check.json');
 
-// Parameters on the cheat sheet that mean something else than the docs property
-// with the same name, so comparing them would give a false mismatch.
-const SKIP = new Set([
-    'cookie:Cookie', // HTTP Cookie header card, not the br_cookies payload property
-]);
+// Local date as YYYY-MM-DD, so a check run late in the evening keeps its own day.
+const today = () => {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+const DOCS_URL = 'https://docs.snowplow.io/docs/fundamentals/canonical-event/';
 
 const decode = text => text
     .replace(/<[^>]+>/g, '')
@@ -82,7 +88,6 @@ const main = async () => {
 
     for (const category of cheatsheet) {
         for (const card of category.content) {
-            if (SKIP.has(`${card.parameter}:${card.title}`)) continue;
             const expected = docs.get(card.parameter)?.slice().sort().join(' and ');
             if (!expected) {
                 notInDocs.push(card.parameter);
@@ -106,7 +111,9 @@ const main = async () => {
         console.log(`\n${problems.length} difference(s):\n- ${problems.join('\n- ')}`);
         process.exitCode = 1;
     } else {
-        console.log('No differences.');
+        const checkedAt = today();
+        fs.writeFileSync(CHECKED_FILE, JSON.stringify({ checkedAt }, null, 4) + '\n');
+        console.log(`No differences. Saved ${checkedAt} as the last check date in src/modules/docs-check.json.`);
     }
 };
 
