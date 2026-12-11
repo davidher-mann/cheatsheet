@@ -193,6 +193,55 @@ describe('SearchBar', () => {
         expect(input).toHaveFocus();
     });
 
+    test('the template stays suggested while the rest of the column name is typed, and Tab then moves on', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'column:contexts_com_acme');
+        const [template] = screen.getAllByRole('option');
+        expect(template).toHaveTextContent('contexts_<vendor>_<name>_<major>');
+        await user.tab();
+        expect(input.value).toBe('column:contexts_com_acme');
+        expect(input).not.toHaveFocus();
+    });
+
+    test('a long press, a touch that stops the scrolling list or a cancelled touch picks nothing', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:tr_');
+        const list = screen.getByRole('listbox');
+        const [first] = screen.getAllByRole('option');
+        const clock = jest.spyOn(performance, 'now');
+        const at = (time: number) => clock.mockReturnValue(time);
+        const start = () => fireEvent.touchStart(first, { touches: [{ clientX: 10, clientY: 10 }] });
+
+        // Held for 600 ms: a long press, e.g. to read the title.
+        at(10_000); start();
+        at(10_600); fireEvent.touchEnd(first);
+        expect(input.value).toBe('parameter:tr_');
+
+        // The list was still scrolling when the finger came down: the touch only stops it.
+        at(20_000); fireEvent.scroll(list);
+        at(20_050); start();
+        at(20_150); fireEvent.touchEnd(first);
+        expect(input.value).toBe('parameter:tr_');
+
+        // The list scrolled under the finger without a touchmove reaching the row.
+        at(30_000); start();
+        Object.defineProperty(list, 'scrollTop', { value: 40, configurable: true });
+        at(30_100); fireEvent.touchEnd(first);
+        expect(input.value).toBe('parameter:tr_');
+
+        at(40_000); start();
+        fireEvent.touchCancel(first);
+        at(40_100); fireEvent.touchEnd(first);
+        expect(input.value).toBe('parameter:tr_');
+
+        // A short tap on the list at rest picks.
+        at(50_000); start();
+        at(50_100);
+        expect(fireEvent.touchEnd(first)).toBe(false);
+        expect(input.value).toBe('parameter:tr_id');
+        clock.mockRestore();
+    });
+
     test('a tap picks a suggestion when the finger lifts, a swipe scrolls instead', async () => {
         const { user, input } = setup();
         await user.type(input, 'parameter:dt');

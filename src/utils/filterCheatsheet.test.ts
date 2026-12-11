@@ -1,4 +1,4 @@
-import { filterCheatsheet, matchingColumnName, operatorValues, parseQuery, splitOperator, suggestValues } from './filterCheatsheet';
+import { filterCheatsheet, isActiveSearch, matchingColumnName, operatorValues, parseQuery, splitOperator, suggestValues } from './filterCheatsheet';
 
 const data: any[] = [{
     title: 'Layout',
@@ -164,6 +164,24 @@ describe('value suggestions', () => {
         const parameters = operatorValues(sheet, 'parameter');
         expect(suggestValues(parameters, 'e').map(s => s.value)).toEqual(['eid', 'cookie', 'Cookie']);
         expect(suggestValues(parameters, 'cookie').map(s => s.value)).toEqual(['Cookie']);
-        expect(suggestValues(operatorValues(sheet, 'column'), 'contexts_')).toEqual([]);
     });
+
+    test('keeps a template while the rest of the name is typed, picking it then changes nothing', () => {
+        const columns = operatorValues(sheet, 'column');
+        const template = { value: 'contexts_<vendor>_<name>_<major>', complete: false, title: 'Contexts' };
+        expect(suggestValues(columns, 'contexts_')).toEqual([{ ...template, insert: 'contexts_' }]);
+        expect(suggestValues(columns, 'contexts_com_acme')).toEqual([{ ...template, insert: 'contexts_com_acme' }]);
+        expect(suggestValues(columns, 'Contexts_Com')).toEqual([{ ...template, insert: 'Contexts_Com' }]);
+        // Before its fixed start is typed, picking it inserts that start.
+        expect(suggestValues(columns, 'contexts')).toEqual([{ ...template, insert: 'contexts_' }]);
+    });
+});
+
+test('a bare operator is not an active search', () => {
+    expect(isActiveSearch('')).toBe(false);
+    expect(isActiveSearch('parameter:')).toBe(false);
+    expect(isActiveSearch('Column: ')).toBe(false);
+    expect(isActiveSearch('parameter:dtm')).toBe(true);
+    expect(isActiveSearch('timestamp')).toBe(true);
+    expect(isActiveSearch('param')).toBe(true);
 });

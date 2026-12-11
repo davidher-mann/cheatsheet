@@ -3,7 +3,7 @@ import classNames from "classnames";
 import SubcategoryModel from '../modules/models/subcategory';
 import InfoTable from './infoTable';
 import Highlight from './highlight';
-import { matchingColumnName, parseQuery } from '../utils/filterCheatsheet';
+import { isActiveSearch, matchingColumnName, parseQuery } from '../utils/filterCheatsheet';
 import { ChevronRightIcon, ExternalLinkIcon } from './icons';
 import useBus from 'use-bus';
 
@@ -25,10 +25,10 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
     useBus('ui/expand', () => setIsVisible(true));
     useBus('ui/collapse', () => setIsVisible(false));
 
-    // Search results open up so the matching rows are visible right away;
-    // clearing the search returns to the collapsed overview.
+    // Search results open up so the matching rows are visible right away; clearing the search,
+    // or a bare "parameter:" that filters nothing yet, returns to the collapsed overview.
     useEffect(() => {
-        setIsVisible(query !== '');
+        setIsVisible(isActiveSearch(query));
     }, [query]);
 
     return (

@@ -44,6 +44,12 @@ const NOUNS: Record<Operator, [string, string]> = { parameter: ['parameter', 'pa
 // search is then complete (the panel closes) rather than waiting for more typing.
 type Option = { id: string; insert: string; done: boolean };
 
+// A touch on a suggestion is a tap only if it lifts within TAP_MAX_MS, having moved at most
+// TAP_MAX_MOVE pixels, and starts at least SCROLL_SETTLE_MS after the list last scrolled.
+const TAP_MAX_MS = 400;
+const TAP_MAX_MOVE = 10;
+const SCROLL_SETTLE_MS = 150;
+
 const Key = ({ children }: { children: React.ReactNode }) => (
     <kbd className="px-1 font-sans text-[0.6875rem] leading-4 text-gray-500 bg-white border border-gray-300 rounded dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700">{children}</kbd>
 );
@@ -85,13 +91,15 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
 
     // What Tab puts in: the highlighted row, else the operator being typed, else the first
     // suggested value, unless what is typed is already a whole value ("parameter:e" is a
-    // parameter, and Tab must move on rather than turn it into "eid").
+    // parameter, and Tab must move on rather than turn it into "eid"). A template whose start is
+    // already typed would change nothing, so Tab skips it and moves on.
     const typedIsWhole = typedOperator !== undefined && VALUES[typedOperator.operator]
         .some(suggestion => suggestion.complete && suggestion.value.toLowerCase() === typedOperator.value.toLowerCase());
+    const typedSearch = typedOperator && `${typedOperator.operator}:${typedOperator.value}`;
     const tabOption = !showHint ? undefined
         : activeOption
         ?? (completion ? options.find(option => option.insert === completion) : undefined)
-        ?? (typedOperator && typedOperator.value && !typedIsWhole ? options[0] : undefined);
+        ?? (typedOperator && typedOperator.value && !typedIsWhole ? options.find(option => option.insert !== typedSearch) : undefined);
 
     const closeHint = () => {
         setHintOpen(false);
@@ -139,10 +147,14 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
     };
 
     // A mouse (or pen) picks on press, not on click: on touch screens the field can lose focus between
-    // the two, which closes the panel and loses the click. A finger picks when it lifts without having
-    // moved, so the list can still be scrolled; cancelling touchend also cancels the tap's click,
-    // which would otherwise land on the result under the panel once it closes.
-    const touchStart = useRef<{ x: number; y: number } | undefined>();
+    // the two, which closes the panel and loses the click. A finger picks only on a tap: it lifts soon,
+    // without having moved, and the list was not scrolling. A touch that stops a scrolling list, a
+    // swipe and a long press (to read a title) pick nothing. Cancelling touchend also cancels the
+    // tap's click, which would otherwise land on the result under the panel once it closes.
+    const touchStart = useRef<{ x: number; y: number; time: number; scrollTop: number } | undefined>();
+    const listRef = useRef<HTMLDivElement>(null);
+    const lastScroll = useRef(-Infinity);
+    const onListScroll = () => { lastScroll.current = performance.now(); };
     const pickHandlers = (option: Option) => ({
         onPointerDown: (event: React.PointerEvent) => {
             if (event.pointerType === 'touch' || event.button !== 0) return;
@@ -151,21 +163,28 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
         },
         onTouchStart: (event: React.TouchEvent) => {
             const touch = event.touches[0];
-            touchStart.current = touch && { x: touch.clientX, y: touch.clientY };
+            const now = performance.now();
+            touchStart.current = touch && event.touches.length === 1 && now - lastScroll.current > SCROLL_SETTLE_MS
+                ? { x: touch.clientX, y: touch.clientY, time: now, scrollTop: listRef.current?.scrollTop ?? 0 }
+                : undefined;
         },
         onTouchMove: (event: React.TouchEvent) => {
             const touch = event.touches[0];
             const start = touchStart.current;
-            if (touch && start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+            if (touch && start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > TAP_MAX_MOVE) {
                 touchStart.current = undefined;
             }
         },
         onTouchEnd: (event: React.TouchEvent) => {
-            if (!touchStart.current) return;
+            const start = touchStart.current;
             touchStart.current = undefined;
+            if (!start
+                || performance.now() - start.time > TAP_MAX_MS
+                || (listRef.current?.scrollTop ?? 0) !== start.scrollTop) return;
             event.preventDefault();
             pick(option);
         },
+        onTouchCancel: () => { touchStart.current = undefined; },
     });
 
     const tabBadge = (option: Option) => option === tabOption && (
@@ -273,7 +292,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                                 <SearchIcon className="size-3.5" />
                                 {suggestions.length} {suggestions.length === 1 ? singular : plural}
                             </p>
-                            <div id={OPTIONS_ID} role="listbox" aria-label={`Matching ${plural}`} className="overflow-y-auto max-h-72 overscroll-contain">
+                            <div ref={listRef} onScroll={onListScroll} id={OPTIONS_ID} role="listbox" aria-label={`Matching ${plural}`} className="overflow-y-auto max-h-72 overscroll-contain">
                                 {suggestions.map((suggestion, index) => (
                                     <div
                                         key={suggestion.value}

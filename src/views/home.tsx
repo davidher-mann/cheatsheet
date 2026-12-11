@@ -4,7 +4,7 @@ import { dispatch } from 'use-bus';
 import Category from '../modules/models/category';
 import cheatsheetData from '../modules/cheatsheet.json';
 import docsCheck from '../modules/docs-check.json';
-import { OPERATORS, filterCheatsheet, parseQuery } from '../utils/filterCheatsheet';
+import { OPERATORS, filterCheatsheet, isActiveSearch, parseQuery } from '../utils/filterCheatsheet';
 import { formatCheckDate } from '../utils/formatCheckDate';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
@@ -49,9 +49,11 @@ const Home = () => {
 
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);
+    // A bare "parameter:" filters nothing yet: the page stays the overview, without "60 of 60 match".
+    const searching = isActiveSearch(query);
     // While the search panel still offers a way to finish the search ("column:con" → contexts_…),
     // "No parameters match" would only report a half-typed name: hold it back until the panel closes.
-    const awaitingPick = searchPanelOpen && query !== '' && matches === 0;
+    const awaitingPick = searchPanelOpen && searching && matches === 0;
     const clearSearch = () => setInput('');
     // A value picked from the suggestions is a finished search: show its result at once.
     const search = (text: string, immediate = false) => {
@@ -98,7 +100,7 @@ const Home = () => {
                     <p className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
                         {awaitingPick
                             ? <>Keep typing or pick a suggestion</>
-                            : query
+                            : searching
                             ? <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{matches}</span> of {TOTAL_PARAMETERS} parameters match “{query}”</>
                             : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-600 dark:text-primary-300">*</span> required</span></>}
                     </p>

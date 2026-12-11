@@ -69,6 +69,21 @@ describe('Home search debounce', () => {
         expect(status()).toMatch(/0 of \d+ parameters match “column:con”/);
     });
 
+    test('a column template waits for the rest of the name instead of showing "No parameters match"', () => {
+        search('column:contexts_com');
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(screen.queryByText(/No parameters match/)).not.toBeInTheDocument();
+        expect(status()).toBe('Keep typing or pick a suggestion');
+    });
+
+    test('a bare operator keeps the collapsed overview', () => {
+        search('parameter:');
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+        expect(document.querySelectorAll('[id^="panel-"]').length).toBeGreaterThan(0);
+        expect(document.querySelectorAll('[id^="panel-"]:not([hidden])')).toHaveLength(0);
+    });
+
     test('"No parameters match" shows when the panel has nothing to offer', () => {
         search('parameter:zzz');
         act(() => { jest.advanceTimersByTime(300); });

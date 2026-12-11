@@ -24,6 +24,13 @@ export const parseQuery = (query: string): Search => {
     return { text: query };
 };
 
+// Whether the query filters anything: false for an empty query and for a bare "parameter:",
+// so the page keeps its collapsed overview until there is something to search for.
+export const isActiveSearch = (query: string): boolean => {
+    const search = parseQuery(query);
+    return search.operator !== undefined || search.text.trim() !== '';
+};
+
 const COLUMN_LABEL = 'column_name:';
 const COLUMN_NAME_SEPARATOR = /\s*(?:,|\band\b)\s*/;
 
@@ -78,13 +85,18 @@ export const operatorValues = (cheatsheet: Category[], operator: Operator): Sugg
 };
 
 // The values that start with the typed text, then those that contain it elsewhere, ignoring case.
-// Leaves out the value typed exactly, as picking it would change nothing.
+// Leaves out the whole name typed exactly, as picking it would change nothing.
+// A template whose fixed start is already typed ("contexts_com_acme" for
+// "contexts_<vendor>_<name>_<major>") comes first and stays while the rest of the name is typed,
+// as a reminder of its shape; its `insert` is then what is typed, so picking it changes nothing.
 export const suggestValues = (values: Suggestion[], typed: string): Suggestion[] => {
     const wanted = typed.toLowerCase();
-    const candidates = values.filter(suggestion => suggestion.insert !== typed);
+    const isStarted = (suggestion: Suggestion) => !suggestion.complete && wanted.startsWith(suggestion.insert.toLowerCase());
+    const started = values.filter(isStarted).map(suggestion => ({ ...suggestion, insert: typed }));
+    const candidates = values.filter(suggestion => !isStarted(suggestion) && !(suggestion.complete && suggestion.insert === typed));
     const starting = candidates.filter(suggestion => suggestion.value.toLowerCase().startsWith(wanted));
     const containing = candidates.filter(suggestion => !starting.includes(suggestion) && suggestion.value.toLowerCase().includes(wanted));
-    return [...starting, ...containing];
+    return [...started, ...starting, ...containing];
 };
 
 const operatorMatches = (subcategory: Subcategory, operator: Operator, value: string, exactCase: boolean): boolean => {
