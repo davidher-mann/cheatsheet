@@ -1,4 +1,4 @@
-import { filterCheatsheet, matchingColumnName, parseQuery } from './filterCheatsheet';
+import { filterCheatsheet, matchingColumnName, operatorValues, parseQuery, splitOperator, suggestValues } from './filterCheatsheet';
 
 const data: any[] = [{
     title: 'Layout',
@@ -119,4 +119,51 @@ test('column: treats <…> in a column template as any text', () => {
     expect(matchingColumnName('contexts_<vendor>_<name>_<major>', 'contexts_com_acme_cart_1')).toBe('contexts_<vendor>_<name>_<major>');
     expect(matchingColumnName('doc_width and doc_height', 'doc_width')).toBe('doc_width');
     expect(matchingColumnName('page_url', 'page_ur')).toBeUndefined();
+});
+
+test('splitOperator also splits an operator whose value is still empty', () => {
+    expect(splitOperator('parameter:')).toEqual({ operator: 'parameter', value: '' });
+    expect(splitOperator(' Column: page ')).toEqual({ operator: 'column', value: 'page' });
+    expect(splitOperator('dtm')).toBeUndefined();
+    expect(splitOperator('par')).toBeUndefined();
+});
+
+describe('value suggestions', () => {
+    const sheet: any[] = [{
+        title: 'Events',
+        content: [
+            { title: 'Event', parameter: 'e', table: [['column_name:', 'event']] },
+            { title: 'Event ID', parameter: 'eid', table: [['column_name:', 'event_id']] },
+            { title: 'Cookies', parameter: 'cookie', table: [['column_name:', 'br_cookies']] },
+            { title: 'Cookie header', parameter: 'Cookie', table: [['type:', 'header']] },
+            { title: 'Page size', parameter: 'ds', table: [['column_name:', 'doc_width and doc_height']] },
+            { title: 'Contexts (base64)', parameter: 'cx_first', table: [['column_name:', 'contexts_<vendor>_<name>_<major>']] },
+            { title: 'Contexts', parameter: 'cx', table: [['column_name:', 'contexts_<vendor>_<name>_<major>']] },
+        ],
+    }];
+
+    test('lists every parameter once, keeping names that differ only by case', () => {
+        expect(operatorValues(sheet, 'parameter').map(s => s.value)).toEqual(['e', 'eid', 'cookie', 'Cookie', 'ds', 'cx_first', 'cx']);
+        expect(operatorValues(sheet, 'parameter')[1]).toEqual({ value: 'eid', insert: 'eid', complete: true, title: 'Event ID' });
+    });
+
+    test('lists every column name once with the titles of all its parameters, splitting cells and offering only the fixed start of a template', () => {
+        const columns = operatorValues(sheet, 'column');
+        expect(columns.map(s => s.value)).toEqual(['event', 'event_id', 'br_cookies', 'doc_width', 'doc_height', 'contexts_<vendor>_<name>_<major>']);
+        expect(columns[5]).toEqual({ value: 'contexts_<vendor>_<name>_<major>', insert: 'contexts_', complete: false, title: 'Contexts' });
+    });
+
+    test('puts names starting with the typed text before names containing it, ignoring case', () => {
+        const parameters = operatorValues(sheet, 'parameter');
+        expect(suggestValues(parameters, '').map(s => s.value)).toHaveLength(7);
+        expect(suggestValues(parameters, 'C').map(s => s.value)).toEqual(['cookie', 'Cookie', 'cx_first', 'cx']);
+        expect(suggestValues(operatorValues(sheet, 'column'), 'id').map(s => s.value)).toEqual(['event_id', 'doc_width']);
+    });
+
+    test('leaves out the name typed exactly', () => {
+        const parameters = operatorValues(sheet, 'parameter');
+        expect(suggestValues(parameters, 'e').map(s => s.value)).toEqual(['eid', 'cookie', 'Cookie']);
+        expect(suggestValues(parameters, 'cookie').map(s => s.value)).toEqual(['Cookie']);
+        expect(suggestValues(operatorValues(sheet, 'column'), 'contexts_')).toEqual([]);
+    });
 });

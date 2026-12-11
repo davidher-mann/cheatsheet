@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SearchBar, { operatorFor } from './searchBar';
 
@@ -8,10 +8,12 @@ const mockMatchMedia = (matches: boolean) => {
     window.matchMedia = jest.fn().mockReturnValue({ matches }) as any;
 };
 
+const picks: [string, boolean | undefined][] = [];
+
 const Harness = () => {
     const [value, setValue] = useState('');
     return <>
-        <SearchBar value={value} onChange={setValue} onClear={() => setValue('')} />
+        <SearchBar value={value} onChange={(text, immediate) => { picks.push([text, immediate]); setValue(text); }} onClear={() => setValue('')} />
         <button type="button">Next</button>
     </>;
 };
@@ -25,14 +27,17 @@ const setup = () => {
 const panel = () => screen.queryByText('Search tips');
 
 describe('SearchBar', () => {
-    beforeEach(() => mockMatchMedia(true));
+    beforeEach(() => {
+        mockMatchMedia(true);
+        picks.length = 0;
+    });
 
     test('does not open the tips on the automatic focus at load', () => {
         const { input } = setup();
         expect(input).toHaveFocus();
         expect(panel()).not.toBeInTheDocument();
         expect(input).toHaveAttribute('aria-expanded', 'false');
-        expect(input).toHaveAccessibleDescription('Use parameter: or column: for an exact match, for example parameter:dtm.');
+        expect(input).toHaveAccessibleDescription('Use parameter: or column: for an exact match, for example parameter:dtm. Matching names are suggested as you type.');
     });
 
     test('opens the tips on click', async () => {
@@ -128,6 +133,96 @@ describe('SearchBar', () => {
         await user.pointer({ keys: '[MouseLeft>]', target: screen.getAllByRole('option')[0] });
         expect(input.value).toBe('parameter:');
         expect(input).toHaveFocus();
+    });
+
+    test('picking the parameter: operator lists every parameter name', async () => {
+        const { user, input } = setup();
+        await user.click(input);
+        await user.keyboard('{ArrowDown}{Enter}');
+        expect(input.value).toBe('parameter:');
+        expect(screen.getByRole('listbox', { name: 'Matching parameters' })).toBeInTheDocument();
+        expect(screen.getAllByRole('option').length).toBeGreaterThan(50);
+    });
+
+    test('suggests the parameters matching the typed text, starting ones first, with their title', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:tr_');
+        const options = screen.getAllByRole('option');
+        expect(options[0]).toHaveTextContent('tr_id');
+        expect(options[0]).toHaveTextContent('Order ID');
+        expect(options.every(option => option.textContent!.includes('tr_'))).toBe(true);
+    });
+
+    test('Tab completes the first suggestion and shows its result at once', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:dt');
+        await user.tab();
+        expect(input.value).toBe('parameter:dtm');
+        expect(input).toHaveFocus();
+        expect(picks[picks.length - 1]).toEqual(['parameter:dtm', true]);
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    test('Tab after a whole parameter name moves focus instead of changing it', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:e');
+        expect(screen.getByRole('listbox')).toBeInTheDocument();
+        await user.tab();
+        expect(input.value).toBe('parameter:e');
+        expect(input).not.toHaveFocus();
+    });
+
+    test('arrow keys and Enter pick a suggested column', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'column:page_ur');
+        await user.keyboard('{ArrowDown}');
+        const [first] = screen.getAllByRole('option');
+        expect(input).toHaveAttribute('aria-activedescendant', first.id);
+        await user.keyboard('{Enter}');
+        expect(input.value).toBe('column:page_url');
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    test('a column template inserts only its fixed start and keeps the search open for typing', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'column:contexts');
+        const template = screen.getAllByRole('option').find(option => option.textContent!.startsWith('contexts_<vendor>'))!;
+        await user.pointer({ keys: '[MouseLeft>]', target: template });
+        expect(input.value).toBe('column:contexts_');
+        expect(picks[picks.length - 1]).toEqual(['column:contexts_', false]);
+        expect(input).toHaveFocus();
+    });
+
+    test('a tap picks a suggestion when the finger lifts, a swipe scrolls instead', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:dt');
+        const [dtm] = screen.getAllByRole('option');
+        fireEvent.touchStart(dtm, { touches: [{ clientX: 10, clientY: 10 }] });
+        fireEvent.touchMove(dtm, { touches: [{ clientX: 10, clientY: 40 }] });
+        fireEvent.touchEnd(dtm);
+        expect(input.value).toBe('parameter:dt');
+        fireEvent.touchStart(dtm, { touches: [{ clientX: 10, clientY: 10 }] });
+        expect(input.value).toBe('parameter:dt');
+        // Cancelled, so the browser fires no click on whatever is under the closing panel.
+        expect(fireEvent.touchEnd(dtm)).toBe(false);
+        expect(input.value).toBe('parameter:dtm');
+    });
+
+    test('Escape first closes the suggestions, then clears the search', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:tr_');
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+        expect(input.value).toBe('parameter:tr_');
+        await user.keyboard('{Escape}');
+        expect(input.value).toBe('');
+    });
+
+    test('no panel when nothing matches the typed value', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'parameter:zzz');
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+        expect(input).toHaveAttribute('aria-expanded', 'false');
     });
 
     test('does not focus itself on small screens', () => {

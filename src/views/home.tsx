@@ -49,12 +49,17 @@ const Home = () => {
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);
     const clearSearch = () => setInput('');
+    // A value picked from the suggestions is a finished search: show its result at once.
+    const search = (text: string, immediate = false) => {
+        setInput(text);
+        if (immediate) setQuery(text.trim());
+    };
 
     return (
         <div className="flex flex-col min-h-screen font-sans">
             <Header
                 search={input}
-                onSearch={setInput}
+                onSearch={search}
                 onClearSearch={clearSearch}
                 theme={theme}
                 onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}

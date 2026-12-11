@@ -8,30 +8,83 @@ export type Search = { text: string; operator?: undefined } | { text: ''; operat
 
 const OPERATOR_QUERY = new RegExp(`^(${OPERATORS.join('|')}):\\s*(.*)$`, 'i');
 
-export const parseQuery = (query: string): Search => {
+// "parameter:dt" → { operator: 'parameter', value: 'dt' }, also while the value is still empty
+// ("parameter:" → value ''). Anything else → undefined.
+export const splitOperator = (query: string): { operator: Operator; value: string } | undefined => {
     const match = query.trim().match(OPERATOR_QUERY);
-    if (match) {
-        const value = match[2].trim();
+    return match ? { operator: match[1].toLowerCase() as Operator, value: match[2].trim() } : undefined;
+};
+
+export const parseQuery = (query: string): Search => {
+    const split = splitOperator(query);
+    if (split) {
         // A bare "parameter:" (still being typed) filters nothing, like an empty search.
-        return value ? { text: '', operator: match[1].toLowerCase() as Operator, value } : { text: '' };
+        return split.value ? { text: '', operator: split.operator, value: split.value } : { text: '' };
     }
     return { text: query };
 };
 
 const COLUMN_LABEL = 'column_name:';
+const COLUMN_NAME_SEPARATOR = /\s*(?:,|\band\b)\s*/;
 
 // A column cell can hold several names ("doc_width and doc_height") and templates
 // ("contexts_<vendor>_<name>_<major>", where each <…> stands for any text).
 // Returns the name in the cell that `value` matches exactly (ignoring case), if any.
 export const matchingColumnName = (cell: string, value: string): string | undefined => {
     const wanted = value.toLowerCase();
-    return cell.split(/\s*(?:,|\band\b)\s*/).find(name => {
+    return cell.split(COLUMN_NAME_SEPARATOR).find(name => {
         const pattern = name.toLowerCase()
             .split(/<[^>]*>/)
             .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
             .join('.+');
         return new RegExp(`^${pattern}$`).test(wanted);
     });
+};
+
+// A value "<operator>:" can be followed by, offered as a suggestion under the search field.
+export type Suggestion = {
+    // What the row shows: a name, or a column template like "contexts_<vendor>_<name>_<major>".
+    value: string;
+    // What picking it puts after the operator: the name, or the fixed start of a template ("contexts_").
+    insert: string;
+    // False for a template: picking it only starts the name, the rest still has to be typed.
+    complete: boolean;
+    // The title of the parameter it belongs to, e.g. "Device created timestamp".
+    title: string;
+};
+
+// Every value of the operator, once each, in cheat sheet order. Parameter names differ by case
+// ("cookie" and "Cookie" are two parameters); a column cell can hold several names. A column shared
+// by several parameters (plain and Base64-encoded entities) takes the shortest of their titles.
+export const operatorValues = (cheatsheet: Category[], operator: Operator): Suggestion[] => {
+    const byName = new Map<string, Suggestion>();
+    cheatsheet.forEach(category => category.content.forEach(subcategory => {
+        const names = operator === 'parameter'
+            ? [subcategory.parameter ?? '']
+            : subcategory.table.filter(([label]) => label === COLUMN_LABEL).flatMap(([, cell]) => cell.split(COLUMN_NAME_SEPARATOR));
+        names.filter(Boolean).forEach(name => {
+            const known = byName.get(name);
+            if (known) {
+                if (subcategory.title.length < known.title.length) known.title = subcategory.title;
+                return;
+            }
+            const template = name.indexOf('<');
+            byName.set(name, template < 0
+                ? { value: name, insert: name, complete: true, title: subcategory.title }
+                : { value: name, insert: name.slice(0, template), complete: false, title: subcategory.title });
+        });
+    }));
+    return Array.from(byName.values());
+};
+
+// The values that start with the typed text, then those that contain it elsewhere, ignoring case.
+// Leaves out the value typed exactly, as picking it would change nothing.
+export const suggestValues = (values: Suggestion[], typed: string): Suggestion[] => {
+    const wanted = typed.toLowerCase();
+    const candidates = values.filter(suggestion => suggestion.insert !== typed);
+    const starting = candidates.filter(suggestion => suggestion.value.toLowerCase().startsWith(wanted));
+    const containing = candidates.filter(suggestion => !starting.includes(suggestion) && suggestion.value.toLowerCase().includes(wanted));
+    return [...starting, ...containing];
 };
 
 const operatorMatches = (subcategory: Subcategory, operator: Operator, value: string, exactCase: boolean): boolean => {

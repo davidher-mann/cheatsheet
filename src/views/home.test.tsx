@@ -49,4 +49,11 @@ describe('Home search debounce', () => {
         act(() => { jest.advanceTimersByTime(300); });
         expect(status()).toMatch(/parameters match “colum”/);
     });
+
+    test('a value picked from the suggestions filters at once', () => {
+        search('parameter:dt');
+        const input = screen.getByRole('combobox', { name: 'Search parameters' });
+        fireEvent.keyDown(input, { key: 'Tab' });
+        expect(status()).toMatch(/1 of \d+ parameters match “parameter:dtm”/);
+    });
 });

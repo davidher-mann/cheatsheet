@@ -10,7 +10,7 @@ const CHEATSHEET_VERSION = "1.0.0";
 
 type Props = {
     search: string;
-    onSearch: (text: string) => void;
+    onSearch: (text: string, immediate?: boolean) => void;
     onClearSearch: () => void;
     theme: Theme;
     onToggleTheme: () => void;
