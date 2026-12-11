@@ -89,10 +89,14 @@ export const operatorValues = (cheatsheet: Category[], operator: Operator): Sugg
 // A template whose fixed start is already typed ("contexts_com_acme" for
 // "contexts_<vendor>_<name>_<major>") comes first and stays while the rest of the name is typed,
 // as a reminder of its shape; its `insert` is then what is typed, so picking it changes nothing.
+// Once the typed name fills the whole template ("contexts_com_acme_cart_1") it is left out, so the
+// panel can close over the results like after any other whole name.
 export const suggestValues = (values: Suggestion[], typed: string): Suggestion[] => {
     const wanted = typed.toLowerCase();
     const isStarted = (suggestion: Suggestion) => !suggestion.complete && wanted.startsWith(suggestion.insert.toLowerCase());
-    const started = values.filter(isStarted).map(suggestion => ({ ...suggestion, insert: typed }));
+    const started = values
+        .filter(suggestion => isStarted(suggestion) && matchingColumnName(suggestion.value, typed) === undefined)
+        .map(suggestion => ({ ...suggestion, insert: typed }));
     const candidates = values.filter(suggestion => !isStarted(suggestion) && !(suggestion.complete && suggestion.insert === typed));
     const starting = candidates.filter(suggestion => suggestion.value.toLowerCase().startsWith(wanted));
     const containing = candidates.filter(suggestion => !starting.includes(suggestion) && suggestion.value.toLowerCase().includes(wanted));

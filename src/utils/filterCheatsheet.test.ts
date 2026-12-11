@@ -174,6 +174,9 @@ describe('value suggestions', () => {
         expect(suggestValues(columns, 'Contexts_Com')).toEqual([{ ...template, insert: 'Contexts_Com' }]);
         // Before its fixed start is typed, picking it inserts that start.
         expect(suggestValues(columns, 'contexts')).toEqual([{ ...template, insert: 'contexts_' }]);
+        // Once the name fills the whole template, it is no longer suggested.
+        expect(suggestValues(columns, 'contexts_com_acme_cart_1')).toEqual([]);
+        expect(suggestValues(columns, 'Contexts_Com_Acme_Cart_1')).toEqual([]);
     });
 });
 

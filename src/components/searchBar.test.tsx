@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, createEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SearchBar, { operatorFor } from './searchBar';
 
@@ -203,41 +203,54 @@ describe('SearchBar', () => {
         expect(input).not.toHaveFocus();
     });
 
+    test('the template goes once the column name fills it, so the panel closes over the results', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'column:contexts_com_acme_cart_1');
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
     test('a long press, a touch that stops the scrolling list or a cancelled touch picks nothing', async () => {
         const { user, input } = setup();
         await user.type(input, 'parameter:tr_');
         const list = screen.getByRole('listbox');
         const [first] = screen.getAllByRole('option');
-        const clock = jest.spyOn(performance, 'now');
-        const at = (time: number) => clock.mockReturnValue(time);
-        const start = () => fireEvent.touchStart(first, { touches: [{ clientX: 10, clientY: 10 }] });
+        // Each event carries the time it happened, as a browser's would.
+        const at = (time: number, event: Event) => {
+            Object.defineProperty(event, 'timeStamp', { value: time });
+            return fireEvent(event.type === 'scroll' ? list : first, event);
+        };
+        const start = (time: number) => at(time, createEvent.touchStart(first, { touches: [{ clientX: 10, clientY: 10 }] }));
+        const end = (time: number) => at(time, createEvent.touchEnd(first));
 
         // Held for 600 ms: a long press, e.g. to read the title.
-        at(10_000); start();
-        at(10_600); fireEvent.touchEnd(first);
+        start(10_000);
+        end(10_600);
         expect(input.value).toBe('parameter:tr_');
 
         // The list was still scrolling when the finger came down: the touch only stops it.
-        at(20_000); fireEvent.scroll(list);
-        at(20_050); start();
-        at(20_150); fireEvent.touchEnd(first);
+        at(20_000, createEvent.scroll(list));
+        start(20_050);
+        end(20_150);
         expect(input.value).toBe('parameter:tr_');
 
         // The list scrolled under the finger without a touchmove reaching the row.
-        at(30_000); start();
+        start(30_000);
         Object.defineProperty(list, 'scrollTop', { value: 40, configurable: true });
-        at(30_100); fireEvent.touchEnd(first);
+        end(30_100);
         expect(input.value).toBe('parameter:tr_');
+        Object.defineProperty(list, 'scrollTop', { value: 0, configurable: true });
 
-        at(40_000); start();
+        start(40_000);
         fireEvent.touchCancel(first);
-        at(40_100); fireEvent.touchEnd(first);
+        end(40_100);
         expect(input.value).toBe('parameter:tr_');
 
-        // A short tap on the list at rest picks.
-        at(50_000); start();
-        at(50_100);
-        expect(fireEvent.touchEnd(first)).toBe(false);
+        // A short tap on the list at rest picks, however long the page took to handle it:
+        // only the events' own times count, not when their handlers ran.
+        const clock = jest.spyOn(performance, 'now').mockReturnValue(50_000);
+        start(50_000);
+        clock.mockReturnValue(51_000);
+        expect(end(50_100)).toBe(false);
         expect(input.value).toBe('parameter:tr_id');
         clock.mockRestore();
     });

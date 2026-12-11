@@ -151,10 +151,12 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
     // without having moved, and the list was not scrolling. A touch that stops a scrolling list, a
     // swipe and a long press (to read a title) pick nothing. Cancelling touchend also cancels the
     // tap's click, which would otherwise land on the result under the panel once it closes.
+    // Times are the events' own timeStamps (when the input happened), not when the handlers ran:
+    // a re-render of the results while the finger is down must not turn a quick tap into a long press.
     const touchStart = useRef<{ x: number; y: number; time: number; scrollTop: number } | undefined>();
     const listRef = useRef<HTMLDivElement>(null);
     const lastScroll = useRef(-Infinity);
-    const onListScroll = () => { lastScroll.current = performance.now(); };
+    const onListScroll = (event: React.UIEvent) => { lastScroll.current = event.timeStamp; };
     const pickHandlers = (option: Option) => ({
         onPointerDown: (event: React.PointerEvent) => {
             if (event.pointerType === 'touch' || event.button !== 0) return;
@@ -163,7 +165,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
         },
         onTouchStart: (event: React.TouchEvent) => {
             const touch = event.touches[0];
-            const now = performance.now();
+            const now = event.timeStamp;
             touchStart.current = touch && event.touches.length === 1 && now - lastScroll.current > SCROLL_SETTLE_MS
                 ? { x: touch.clientX, y: touch.clientY, time: now, scrollTop: listRef.current?.scrollTop ?? 0 }
                 : undefined;
@@ -179,7 +181,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
             const start = touchStart.current;
             touchStart.current = undefined;
             if (!start
-                || performance.now() - start.time > TAP_MAX_MS
+                || event.timeStamp - start.time > TAP_MAX_MS
                 || (listRef.current?.scrollTop ?? 0) !== start.scrollTop) return;
             event.preventDefault();
             pick(option);
