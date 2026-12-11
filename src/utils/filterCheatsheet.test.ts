@@ -78,6 +78,17 @@ test('parameter: ignores case and spaces after the colon', () => {
     expect(visibleParameters('Parameter: DTM')).toEqual(['dtm']);
 });
 
+test('parameter: prefers parameters with the exact case', () => {
+    // "cookie" is the tracker parameter, "Cookie" the HTTP header entry.
+    expect(visibleParameters('parameter:cookie')).toEqual(['cookie']);
+    expect(visibleParameters('parameter:Cookie')).toEqual(['Cookie']);
+});
+
+test('parameter: falls back to ignoring case when no parameter has the exact case', () => {
+    expect(visibleParameters('parameter:DTM')).toEqual(['dtm']);
+    expect(visibleParameters('parameter:COOKIE')).toEqual(['cookie', 'Cookie']);
+});
+
 test('parameter: with an unknown name matches nothing', () => {
     expect(visibleParameters('parameter:dt')).toEqual([]);
 });

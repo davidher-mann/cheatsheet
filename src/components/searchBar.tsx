@@ -1,6 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
+import classNames from 'classnames';
 import { LightBulbIcon, SearchIcon, XIcon } from './icons';
 import { OPERATORS } from '../utils/filterCheatsheet';
+import cheatsheet from '../modules/cheatsheet.json';
 
 type Props = {
     value: string;
@@ -12,40 +14,56 @@ const isTyping = (target: EventTarget | null) =>
     target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 const HINT_ID = 'search-tips';
+const OPTIONS_ID = 'search-tips-operators';
+const HELP_ID = 'search-help';
+const optionId = (operator: string) => `search-tip-${operator.replace(':', '')}`;
 
-// `operator` is what clicking the row (or Tab) puts into the field.
+// `operator` is what clicking the row (or Tab, or Arrow keys + Enter) puts into the field.
 const TIPS: { operator?: string; value: string; description: React.ReactNode }[] = [
     { value: 'dtm', description: 'Names, descriptions, columns and examples' },
     { operator: 'parameter:', value: 'dtm', description: <>Only the parameter named exactly <code className="font-mono">dtm</code></> },
     { operator: 'column:', value: 'page_url', description: 'Only the parameter stored in that column' },
 ];
+const OPERATOR_TIPS = TIPS.filter(tip => tip.operator);
+
+const PARAMETERS = new Set((cheatsheet as { content: { parameter?: string }[] }[])
+    .flatMap(category => category.content.map(subcategory => (subcategory.parameter ?? '').toLowerCase())));
 
 const Key = ({ children }: { children: React.ReactNode }) => (
     <kbd className="px-1 font-sans text-[0.6875rem] leading-4 text-gray-500 bg-white border border-gray-300 rounded dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700">{children}</kbd>
 );
 
 // The operator the text typed so far is the start of ("par" → "parameter:"), if any.
-const operatorFor = (value: string): string | undefined => {
+// Needs 3 letters, and never completes a real parameter name: "co" and "p" are parameters,
+// and Tab after them must move focus as usual instead of replacing the search.
+export const operatorFor = (value: string): string | undefined => {
     const typed = value.toLowerCase();
-    return typed === '' ? undefined : OPERATORS.map(operator => `${operator}:`).find(operator => operator.startsWith(typed) && operator !== typed);
+    if (typed.length < 3 || PARAMETERS.has(typed)) return undefined;
+    return OPERATORS.map(operator => `${operator}:`).find(operator => operator.startsWith(typed) && operator !== typed);
 };
 
 // While the field is in use and empty, or the text so far could be the start of an operator,
 // a panel under the field explains the search and offers the operators.
+// It opens on click, typing or "/", never on focus alone: the field is focused on load and
+// again whenever the window regains focus, and the panel must not pop up over the page then.
 const SearchBar = ({ value, onChange, onClear }: Props) => {
     const inputRef = useRef<HTMLInputElement>(null);
-    const autoFocusing = useRef(false);
     const [hintOpen, setHintOpen] = useState(false);
+    // Index into OPERATOR_TIPS of the row picked with the arrow keys, -1 for none.
+    const [active, setActive] = useState(-1);
     const completion = operatorFor(value);
     const showHint = hintOpen && (value === '' || completion !== undefined);
+    const activeTip = showHint ? OPERATOR_TIPS[active] : undefined;
+
+    const closeHint = () => {
+        setHintOpen(false);
+        setActive(-1);
+    };
 
     useEffect(() => {
         // Focus on wide screens only; on phones it would pop up the keyboard.
-        // That focus is not the visitor's doing, so it doesn't open the tips over the page.
         if (window.matchMedia?.('(min-width: 1024px)').matches) {
-            autoFocusing.current = true;
             inputRef.current?.focus();
-            autoFocusing.current = false;
         }
 
         // "/" jumps to the search field from anywhere on the page.
@@ -54,6 +72,7 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
                 event.preventDefault();
                 inputRef.current?.focus();
                 inputRef.current?.select();
+                setHintOpen(true);
             }
         };
         document.addEventListener('keydown', onKeyDown);
@@ -65,8 +84,20 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
         inputRef.current?.focus();
     };
 
+    const tipContent = (tip: typeof TIPS[number]) => <>
+        <code className="w-36 font-mono text-[0.8125rem] shrink-0">
+            {tip.operator && <span className="font-semibold text-emerald-700 dark:text-emerald-400">{tip.operator}</span>}
+            <span className="text-gray-900 dark:text-gray-100">{tip.value}</span>
+        </code>
+        <span className="flex-1 text-gray-600 dark:text-gray-400">{tip.description}</span>
+        {tip.operator && tip.operator === completion && (
+            <span className="self-center hidden sm:block"><Key>Tab</Key></span>
+        )}
+    </>;
+
     const insertOperator = (operator: string) => {
         onChange(operator);
+        setActive(-1);
         inputRef.current?.focus();
     };
 
@@ -78,32 +109,50 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
                 type="search"
                 name="search"
                 aria-label="Search parameters"
-                aria-describedby={showHint ? HINT_ID : undefined}
+                // A combobox so the operator rows can be picked with the arrow keys while focus stays here.
+                role="combobox"
+                aria-autocomplete="none"
+                aria-expanded={showHint}
+                aria-controls={showHint ? OPTIONS_ID : undefined}
+                aria-activedescendant={activeTip ? optionId(activeTip.operator!) : undefined}
+                aria-describedby={HELP_ID}
                 placeholder="Search, e.g. dtm or parameter:dtm"
                 autoComplete="off"
                 spellCheck={false}
                 value={value}
                 onChange={event => {
                     setHintOpen(true);
+                    setActive(-1);
                     onChange(event.target.value);
                 }}
-                onFocus={() => setHintOpen(!autoFocusing.current)}
                 onClick={() => setHintOpen(true)}
-                onBlur={() => setHintOpen(false)}
+                onBlur={closeHint}
                 onKeyDown={event => {
                     if (event.key === 'Escape' && value) {
                         event.preventDefault();
                         clear();
+                        closeHint();
                     } else if (event.key === 'Escape' && showHint) {
                         event.preventDefault();
-                        setHintOpen(false);
+                        closeHint();
                     } else if (event.key === 'Tab' && !event.shiftKey && showHint && completion) {
                         event.preventDefault();
                         insertOperator(completion);
+                    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && (showHint || value === '' || completion)) {
+                        // Opens the panel if needed and moves the highlight, wrapping around.
+                        event.preventDefault();
+                        const count = OPERATOR_TIPS.length;
+                        const from = showHint ? active : -1;
+                        setHintOpen(true);
+                        setActive(event.key === 'ArrowDown' ? (from + 1) % count : (from <= 0 ? count : from) - 1);
+                    } else if (event.key === 'Enter' && activeTip) {
+                        event.preventDefault();
+                        insertOperator(activeTip.operator!);
                     }
                 }}
                 className="w-full h-10 text-sm text-gray-900 placeholder-gray-400 bg-gray-100 border-transparent rounded-lg pl-9 pr-10 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500 dark:border-gray-800 focus:bg-white dark:focus:bg-gray-950 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 focus-visible:ring-offset-0"
             />
+            <span id={HELP_ID} className="sr-only">Use parameter: or column: for an exact match, for example parameter:dtm.</span>
             {value ? (
                 <button
                     type="button"
@@ -133,34 +182,33 @@ const SearchBar = ({ value, onChange, onClear }: Props) => {
                             <LightBulbIcon className="size-3.5" />
                             Search tips
                         </p>
-                        {TIPS.map(tip => {
-                            const content = <>
-                                <code className="w-36 font-mono text-[0.8125rem] shrink-0">
-                                    {tip.operator && <span className="font-semibold text-emerald-700 dark:text-emerald-400">{tip.operator}</span>}
-                                    <span className="text-gray-900 dark:text-gray-100">{tip.value}</span>
-                                </code>
-                                <span className="flex-1 text-gray-600 dark:text-gray-400">{tip.description}</span>
-                                {tip.operator && tip.operator === completion && (
-                                    <span className="self-center hidden sm:block"><Key>Tab</Key></span>
-                                )}
-                            </>;
-                            return tip.operator ? (
-                                <button
+                        {TIPS.filter(tip => !tip.operator).map(tip => (
+                            <div key={tip.value} className="flex items-baseline gap-3 px-2.5 py-1.5">{tipContent(tip)}</div>
+                        ))}
+                        <div id={OPTIONS_ID} role="listbox" aria-label="Search operators">
+                            {OPERATOR_TIPS.map(tip => (
+                                <div
                                     key={tip.operator}
-                                    type="button"
-                                    tabIndex={-1}
-                                    onClick={() => insertOperator(tip.operator!)}
-                                    className="flex items-baseline w-full gap-3 px-2.5 py-1.5 text-left rounded-lg hover:bg-emerald-100/70 dark:hover:bg-emerald-400/10"
+                                    id={optionId(tip.operator!)}
+                                    role="option"
+                                    aria-selected={tip === activeTip}
+                                    // Insert on press, not on click: on touch screens the field can lose
+                                    // focus between the two, which closes the panel and loses the click.
+                                    onPointerDown={event => {
+                                        if (event.button !== 0) return;
+                                        event.preventDefault();
+                                        insertOperator(tip.operator!);
+                                    }}
+                                    className={classNames('flex items-baseline w-full gap-3 px-2.5 py-1.5 text-left rounded-lg cursor-pointer hover:bg-emerald-100/70 dark:hover:bg-emerald-400/10',
+                                        tip === activeTip && 'bg-emerald-100/70 dark:bg-emerald-400/10')}
                                 >
-                                    {content}
-                                </button>
-                            ) : (
-                                <div key={tip.value} className="flex items-baseline gap-3 px-2.5 py-1.5">{content}</div>
-                            );
-                        })}
+                                    {tipContent(tip)}
+                                </div>
+                            ))}
+                        </div>
                     </div>
                     <p className="hidden sm:flex items-center gap-1.5 py-1.5 pl-[1.375rem] pr-3 text-xs text-gray-500 border-t bg-emerald-50/60 border-emerald-100 dark:bg-emerald-500/[0.04] dark:border-emerald-500/15 dark:text-gray-500">
-                        Click an operator to use it · <Key>Tab</Key> completes · <Key>Esc</Key> closes
+                        Click or <Key>↓</Key> to pick an operator · <Key>Tab</Key> completes · <Key>Esc</Key> closes
                     </p>
                 </div>
             )}

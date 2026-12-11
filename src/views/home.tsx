@@ -4,7 +4,7 @@ import { dispatch } from 'use-bus';
 import Category from '../modules/models/category';
 import cheatsheetData from '../modules/cheatsheet.json';
 import docsCheck from '../modules/docs-check.json';
-import { filterCheatsheet } from '../utils/filterCheatsheet';
+import { filterCheatsheet, parseQuery } from '../utils/filterCheatsheet';
 import { formatCheckDate } from '../utils/formatCheckDate';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
@@ -30,10 +30,12 @@ const Home = () => {
     useEffect(() => applyTheme(theme), [theme]);
 
     // Filtering redraws many elements, so short queries wait for a typing pause
-    // instead of re-rendering on every keystroke.
+    // instead of re-rendering on every keystroke. Operator queries wait too: "column:pag"
+    // matches nothing until the value is complete, and would flash "No parameters match".
     useEffect(() => {
         const text = input.trim();
-        if (text.length === 0 || text.length >= 5) {
+        const isOperator = text.length > 0 && parseQuery(text).text === '';
+        if (text.length === 0 || (text.length >= 5 && !isOperator)) {
             setQuery(text);
             return;
         }

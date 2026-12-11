@@ -34,17 +34,21 @@ export const matchingColumnName = (cell: string, value: string): string | undefi
     });
 };
 
-const operatorMatches = (subcategory: Subcategory, operator: Operator, value: string): boolean => {
+const operatorMatches = (subcategory: Subcategory, operator: Operator, value: string, exactCase: boolean): boolean => {
     switch (operator) {
         case 'parameter':
-            return (subcategory.parameter ?? '').toLowerCase() === value.toLowerCase();
+            return exactCase
+                ? subcategory.parameter === value
+                : (subcategory.parameter ?? '').toLowerCase() === value.toLowerCase();
         case 'column':
             return subcategory.table.some(([label, cell]) => label === COLUMN_LABEL && matchingColumnName(cell, value) !== undefined);
     }
 };
 
 // "parameter:dtm" / "column:page_url" keep only the subcategories whose parameter / warehouse
-// column is exactly that value (ignoring case), with their whole table.
+// column is exactly that value, with their whole table. Parameter names are case-sensitive
+// ("cookie" is a tracker parameter, "Cookie" an HTTP header), so if some parameter matches with
+// the exact case only those are kept; otherwise case is ignored, so "parameter:DTM" finds dtm.
 //
 // Otherwise, if the search text appears in a subcategory's title, description or parameter the
 // whole table is kept, otherwise only the rows whose value contains the text are kept.
@@ -54,11 +58,13 @@ export const filterCheatsheet = (cheatsheet: Category[], query: string): Categor
     const search = parseQuery(query);
 
     if (search.operator) {
+        const exactCase = search.operator === 'parameter'
+            && cheatsheet.some(category => category.content.some(subcategory => subcategory.parameter === search.value));
         return cheatsheet.map((category: Category) => ({
             ...category,
             content: category.content.map((subcategory: Subcategory) => ({
                 ...subcategory,
-                table: operatorMatches(subcategory, search.operator, search.value) ? subcategory.table : [],
+                table: operatorMatches(subcategory, search.operator, search.value, exactCase) ? subcategory.table : [],
             })),
         }));
     }
