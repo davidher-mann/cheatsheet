@@ -1,6 +1,6 @@
 # Snowplow Tracker Protocol Cheat Sheet
 
-A non-official, searchable cheat sheet of the [Snowplow Tracker Protocol](https://docs.snowplow.io/docs/fundamentals/canonical-event/): every payload parameter with its type, warehouse column and an example value.
+A non-official, searchable cheat sheet of the [Snowplow Tracker Protocol](https://docs.snowplow.io/docs/fundamentals/canonical-event/): the main payload parameters with their type, warehouse column and an example value.
 
 <img src="src/images/cheatsheet.png" alt="Screenshot of the Snowplow Tracker Protocol cheat sheet">
 

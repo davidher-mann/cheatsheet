@@ -8,6 +8,7 @@
                 "parameter": "e",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#event-fields",
                 "description": "Event type",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -15,7 +16,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -28,14 +29,19 @@
                     [
                         "allowed values:",
                         "ue, pv, pp, tr, ti, se"
+                    ],
+                    [
+                        "stored as:",
+                        "ue → unstruct, pv → page_view, pp → page_ping, se → struct, tr → transaction, ti → transaction_item"
                     ]
                 ]
             },
             {
-                "title": "Event id",
+                "title": "Event ID",
                 "parameter": "eid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#event-fields",
                 "description": "Event UUID",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -43,7 +49,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -65,7 +71,7 @@
                 "title": "Event properties (Base64 encoded)",
                 "parameter": "ue_px",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#self-describing-event",
-                "description": "The properties of the event",
+                "description": "The properties of the event. Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -77,7 +83,7 @@
                     ],
                     [
                         "column_name:",
-                        "unstruct_event"
+                        "unstruct_event_<vendor>_<name>_<major>"
                     ],
                     [
                         "example value:",
@@ -89,7 +95,7 @@
                 "title": "Event properties",
                 "parameter": "ue_pr",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#self-describing-event",
-                "description": "The properties of the event",
+                "description": "The properties of the event. Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -101,7 +107,7 @@
                     ],
                     [
                         "column_name:",
-                        "unstruct_event"
+                        "unstruct_event_<vendor>_<name>_<major>"
                     ],
                     [
                         "example value:",
@@ -112,14 +118,14 @@
         ]
     },
     {
-        "title": "Event Entity Tracking",
+        "title": "Event entities",
         "link": "https://docs.snowplow.io/docs/events/http-requests/#custom-entities",
         "content": [
             {
                 "title": "Event entities (Base64 encoded)",
                 "parameter": "cx",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#custom-entities",
-                "description": "An array of custom contexts / entities",
+                "description": "An array of custom contexts / entities. Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -131,7 +137,7 @@
                     ],
                     [
                         "column_name:",
-                        "context"
+                        "contexts_<vendor>_<name>_<major>"
                     ],
                     [
                         "example value:",
@@ -143,7 +149,7 @@
                 "title": "Event entities",
                 "parameter": "co",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/#custom-entities",
-                "description": "An array of custom contexts / entities",
+                "description": "An array of custom contexts / entities. Redshift stores each schema in a separate table.",
                 "table": [
                     [
                         "parameter:",
@@ -155,11 +161,11 @@
                     ],
                     [
                         "column_name:",
-                        "context"
+                        "contexts_<vendor>_<name>_<major>"
                     ],
                     [
                         "example value:",
-                        "%7B%22schema%22:%22iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0%22,%22data%22:%5B%7B%22schema%22:%22iglu:com.my_company/user/jsonschema/1-0-0%22,%22data%22:%7B%22fb_uid%22:%229999xyz%22%7D%7D%5D%7D"
+                        "{\"schema\":\"iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0\",\"data\":[{\"schema\":\"iglu:com.my_company/user/jsonschema/1-0-0\",\"data\":{\"fb_uid\":\"9999xyz\"}}]}"
                     ]
                 ]
             }
@@ -170,10 +176,10 @@
         "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#application-fields",
         "content": [
             {
-                "title": "The tracker namespace",
+                "title": "Tracker namespace",
                 "parameter": "tna",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#application-fields",
-                "description": "The tracker namespace parameter is used to distinguish between different trackers. The name can be any string that does not contain a colon or semi-colon character. Tracker namespacing allows you to run multiple trackers, pinging to different collectors.",
+                "description": "The tracker namespace parameter is used to distinguish between different trackers. The name can be any string that doesn't contain a colon or semicolon character. Tracker namespacing allows you to run multiple trackers, pinging to different collectors.",
                 "table": [
                     [
                         "parameter:",
@@ -181,7 +187,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -198,6 +204,7 @@
                 "parameter": "aid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#application-fields",
                 "description": "Unique identifier for website / application",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -205,7 +212,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -222,6 +229,7 @@
                 "parameter": "p",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#application-fields",
                 "description": "The platform the app runs on",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -229,7 +237,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -241,7 +249,7 @@
                     ],
                     [
                         "allowed values:",
-                        "web, mob, pc, srv, app, tv, cnsl, iot"
+                        "web, mob, pc, srv, app, tv, cnsl, iot, headset"
                     ]
                 ]
             },
@@ -250,6 +258,7 @@
                 "parameter": "tv",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#snowplow-versions-fields",
                 "description": "Identifier for Snowplow tracker",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -257,7 +266,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -288,7 +297,7 @@
                     ],
                     [
                         "type:",
-                        "int"
+                        "integer"
                     ],
                     [
                         "column_name:",
@@ -312,7 +321,7 @@
                     ],
                     [
                         "type:",
-                        "int"
+                        "integer"
                     ],
                     [
                         "column_name:",
@@ -336,7 +345,7 @@
                     ],
                     [
                         "type:",
-                        "int"
+                        "integer"
                     ],
                     [
                         "column_name:",
@@ -344,15 +353,15 @@
                     ],
                     [
                         "example value:",
-                        "1361553733371"
+                        "1361553733290"
                     ]
                 ]
             },
             {
-                "title": "Operating System timezone",
+                "title": "Operating system timezone",
                 "parameter": "tz",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#time-and-date-fields",
-                "description": "Time zone of client devices OS",
+                "description": "Time zone of the client device's operating system",
                 "table": [
                     [
                         "parameter:",
@@ -360,7 +369,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -375,11 +384,11 @@
         ]
     },
     {
-        "title": "User related parameters",
+        "title": "User-related parameters",
         "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
         "content": [
             {
-                "title": "Domain user id",
+                "title": "Domain user ID",
                 "parameter": "duid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
                 "description": "Unique identifier for a user, based on a first party cookie (so domain specific)",
@@ -390,7 +399,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -403,10 +412,10 @@
                 ]
             },
             {
-                "title": "Network user id",
+                "title": "Network user ID",
                 "parameter": "tnuid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
-                "description": "User ID set by Snowplow collector endpoint using 1st or a 3rd party cookie (depending on the collector setup)",
+                "description": "Overrides network_userid, which the Collector sets from its cookie by default",
                 "table": [
                     [
                         "parameter:",
@@ -414,7 +423,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -427,7 +436,7 @@
                 ]
             },
             {
-                "title": "User id",
+                "title": "User ID",
                 "parameter": "uid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
                 "description": "Unique identifier for user, set by the business using setUserId",
@@ -438,7 +447,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -451,10 +460,10 @@
                 ]
             },
             {
-                "title": "Domain Session Idx",
+                "title": "Domain session index",
                 "parameter": "vid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
-                "description": "Index of number of visits that this user_id has made to this domain. 1 is first visit.",
+                "description": "Index of the visits this domain_userid has made to this domain. 1 is the first visit.",
                 "table": [
                     [
                         "parameter:",
@@ -462,7 +471,7 @@
                     ],
                     [
                         "type:",
-                        "int"
+                        "integer"
                     ],
                     [
                         "column_name:",
@@ -475,10 +484,10 @@
                 ]
             },
             {
-                "title": "Domain Session Id",
+                "title": "Domain session ID",
                 "parameter": "sid",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
-                "description": "Unique identifier (UUID) for this visit of this user_id to this domain",
+                "description": "Unique identifier (UUID) for this visit of this domain_userid to this domain",
                 "table": [
                     [
                         "parameter:",
@@ -486,7 +495,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -502,7 +511,7 @@
                 "title": "User IP address",
                 "parameter": "ip",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#user-fields",
-                "description": "IP address override. This is useful, if traffic is being proxied to a Snowplow collector (optional, as IP Address will be automatically captured by collector)",
+                "description": "IP address override, useful if traffic is proxied to a Snowplow Collector. Optional: the Collector captures the IP address automatically.",
                 "table": [
                     [
                         "parameter:",
@@ -510,7 +519,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -525,7 +534,7 @@
         ]
     },
     {
-        "title": "Platform parameters",
+        "title": "Web parameters",
         "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#web-specific-fields",
         "content": [
             {
@@ -536,7 +545,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -549,14 +558,14 @@
                 ]
             },
             {
-                "title": "Useragent",
+                "title": "User agent",
                 "parameter": "ua",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#browser-fields",
-                "description": "Useragent, by default from navigator.userAgent",
+                "description": "Overrides the User-Agent HTTP header, which is used by default",
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -576,7 +585,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -596,7 +605,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -609,7 +618,7 @@
                 ]
             },
             {
-                "title": "Browser Cookies",
+                "title": "Browser cookies",
                 "parameter": "cookie",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#browser-fields",
                 "description": "Does the browser permit cookies?",
@@ -636,7 +645,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -649,26 +658,6 @@
                 ]
             },
             {
-                "title": "Adobe PDF plugin",
-                "parameter": "f_pdf",
-                "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#deprecated-fields",
-                "description": "Adobe PDF plugin installed?",
-                "table": [
-                    [
-                        "type:",
-                        "boolean"
-                    ],
-                    [
-                        "column_name:",
-                        "br_features_pdf"
-                    ],
-                    [
-                        "example value:",
-                        "1"
-                    ]
-                ]
-            },
-            {
                 "title": "Browser color depth",
                 "parameter": "cd",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#browser-fields",
@@ -676,7 +665,7 @@
                 "table": [
                     [
                         "type:",
-                        "int"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -696,7 +685,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -716,7 +705,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -736,7 +725,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -756,7 +745,7 @@
                 "table": [
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -767,35 +756,15 @@
                         "693x1302"
                     ]
                 ]
-            },
-            {
-                "title": "MAC address",
-                "parameter": "mac",
-                "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#web-specific-fields",
-                "description": "MAC address for the device running the tracker.",
-                "table": [
-                    [
-                        "type:",
-                        "text"
-                    ],
-                    [
-                        "column_name:",
-                        "mac_address"
-                    ],
-                    [
-                        "example value:",
-                        "12:34:56:78:9A:BC"
-                    ]
-                ]
             }
         ]
     },
     {
-        "title": "Page Pings",
+        "title": "Page pings",
         "link": "https://docs.snowplow.io/docs/events/http-requests/#page-ping",
         "content": [
             {
-                "title": "Minimum Page X offset",
+                "title": "Minimum page x offset",
                 "parameter": "pp_mix",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#page-pings",
                 "description": "Minimum page x offset seen in the last ping period",
@@ -893,18 +862,18 @@
         ]
     },
     {
-        "title": "HTTP Headers",
+        "title": "HTTP headers",
         "link": "https://docs.snowplow.io/docs/events/http-requests/",
         "content": [
             {
-                "title": "Content Type",
-                "parameter": "content-type",
+                "title": "Content type",
+                "parameter": "Content-Type",
                 "link": "https://docs.snowplow.io/docs/events/http-requests/",
                 "description": "The Content-Type representation header is used to indicate the original media type of the resource (prior to any content encoding applied for sending). See https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Type",
                 "table": [
                     [
                         "header:",
-                        "content-type"
+                        "Content-Type"
                     ],
                     [
                         "allowed values:",
@@ -913,14 +882,14 @@
                 ]
             },
             {
-                "title": "Anonymous Mode",
-                "parameter": "sp-anonymous",
-                "link": "https://docs.snowplow.io/docs/events/http-requests/",
-                "description": "Enables Server Side Anonymization, preventing the User IP Address and Network User ID from being collected. Values in the atomic events table if the header is present: network_userid: 00000000-0000-0000-0000-000000000000, user_id & domain_userid: null, IP address: unknown.",
+                "title": "Anonymous mode",
+                "parameter": "SP-Anonymous",
+                "link": "https://docs.snowplow.io/docs/events/anonymous-tracking/#server-side-anonymization",
+                "description": "Server-side anonymization, POST only. The Collector doesn't capture the IP address or use its cookie, and sets network_userid to 00000000-0000-0000-0000-000000000000.",
                 "table": [
                     [
                         "header:",
-                        "sp-anonymous"
+                        "SP-Anonymous"
                     ],
                     [
                         "allowed values:",
@@ -930,13 +899,13 @@
             },
             {
                 "title": "Cookie",
-                "parameter": "cookie",
-                "link": "https://docs.snowplow.io/docs/events/http-requests/",
-                "description": "Snowplow Collectors will collect any cookie information sent in the Cookie HTTP header. Cookies can be attached to events using the Cookie extractor enrichment.",
+                "parameter": "Cookie",
+                "link": "https://docs.snowplow.io/docs/pipeline/enrichments/available-enrichments/cookie-extractor-enrichment/",
+                "description": "The Collector sets network_userid from its own cookie (named sp by default). The cookie extractor enrichment can add other cookies to the event.",
                 "table": [
                     [
-                        "parameter:",
-                        "cookie"
+                        "header:",
+                        "Cookie"
                     ]
                 ]
             }
@@ -947,10 +916,10 @@
         "link": "https://docs.snowplow.io/docs/events/http-requests/",
         "content": [
             {
-                "title": "Collector URI",
+                "title": "Redirect URI",
                 "parameter": "u",
                 "link": "https://docs.snowplow.io/docs/sources/pixel-tracker/#click-tracking",
-                "description": "U is a reserved parameter because it is used for click tracking in the Pixel Tracker to specify the collector URI",
+                "description": "Reserved: the Pixel Tracker uses it in click tracking for the URL to redirect to",
                 "table": [
                     [
                         "parameter:",
@@ -969,14 +938,16 @@
         ]
     },
     {
-        "title": "Transaction tracking",
+        "title": "Legacy ecommerce: transactions",
         "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
+        "note": "Legacy transaction events (e=tr). Snowplow strongly recommends the newer ecommerce events instead. * Required for transaction events.",
         "content": [
             {
                 "title": "Order ID",
                 "parameter": "tr_id",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
                 "description": "Order ID",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -984,7 +955,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1008,7 +979,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1025,6 +996,7 @@
                 "parameter": "tr_tt",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
                 "description": "Transaction total value",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1048,7 +1020,7 @@
                 "title": "Transaction tax",
                 "parameter": "tr_tx",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
-                "description": "Transaction tax value (i.e. amount of VAT included)",
+                "description": "Tax included in the transaction total",
                 "table": [
                     [
                         "parameter:",
@@ -1104,7 +1076,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1128,7 +1100,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1152,7 +1124,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1165,10 +1137,10 @@
                 ]
             },
             {
-                "title": "Transaction Currency",
+                "title": "Transaction currency",
                 "parameter": "tr_cu",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
-                "description": "Transaction Currency",
+                "description": "Transaction currency",
                 "table": [
                     [
                         "parameter:",
@@ -1176,7 +1148,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1191,14 +1163,16 @@
         ]
     },
     {
-        "title": "Transaction item events",
+        "title": "Legacy ecommerce: transaction items",
         "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
+        "note": "Legacy transaction item events (e=ti). Snowplow strongly recommends the newer ecommerce events instead. * Required for transaction item events.",
         "content": [
             {
                 "title": "Order ID",
                 "parameter": "ti_id",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
                 "description": "Transaction item events are separate events, representing the items of a transaction, which are linked to a Transaction event via ti_id which should map to tr_id of a transaction event.",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1206,7 +1180,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1223,6 +1197,7 @@
                 "parameter": "ti_sk",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
                 "description": "Item SKU",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1230,7 +1205,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1254,7 +1229,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1278,7 +1253,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1294,7 +1269,8 @@
                 "title": "Item price",
                 "parameter": "ti_pr",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
-                "description": "Item price",
+                "description": "Item unit price",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1319,6 +1295,7 @@
                 "parameter": "ti_qu",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#legacy-ecommerce-fields",
                 "description": "Item quantity",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1350,7 +1327,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1367,12 +1344,14 @@
     {
         "title": "Structured event tracking",
         "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#structured-events",
+        "note": "* Required for structured events.",
         "content": [
             {
-                "title": "Event Category",
+                "title": "Event category",
                 "parameter": "se_ca",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#structured-events",
                 "description": "The category of event. (Structured event tracking is a legacy format used to track events that were not natively supported by Snowplow).",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1380,7 +1359,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1393,10 +1372,11 @@
                 ]
             },
             {
-                "title": "Event Action",
+                "title": "Event action",
                 "parameter": "se_ac",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#structured-events",
                 "description": "The (inter)action itself",
+                "required": true,
                 "table": [
                     [
                         "parameter:",
@@ -1404,7 +1384,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1417,7 +1397,7 @@
                 ]
             },
             {
-                "title": "Event Label",
+                "title": "Event label",
                 "parameter": "se_la",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#structured-events",
                 "description": "A label often used to refer to the 'object' the action is performed on",
@@ -1428,7 +1408,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1444,7 +1424,7 @@
                 "title": "Event property",
                 "parameter": "se_pr",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#structured-events",
-                "description": "A property associated with either the action or the object",
+                "description": "A property associated with the object of the action",
                 "table": [
                     [
                         "parameter:",
@@ -1452,7 +1432,7 @@
                     ],
                     [
                         "type:",
-                        "text"
+                        "string"
                     ],
                     [
                         "column_name:",
@@ -1465,7 +1445,7 @@
                 ]
             },
             {
-                "title": "Event Value",
+                "title": "Event value",
                 "parameter": "se_va",
                 "link": "https://docs.snowplow.io/docs/fundamentals/canonical-event/#structured-events",
                 "description": "A value associated with the user action",

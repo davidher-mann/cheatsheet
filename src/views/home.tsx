@@ -3,7 +3,9 @@ import { dispatch } from 'use-bus';
 
 import Category from '../modules/models/category';
 import cheatsheetData from '../modules/cheatsheet.json';
+import docsCheck from '../modules/docs-check.json';
 import { filterCheatsheet } from '../utils/filterCheatsheet';
+import { formatCheckDate } from '../utils/formatCheckDate';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
 import Header from '../components/header';
@@ -59,7 +61,7 @@ const Home = () => {
                         Snowplow Tracker Protocol cheat sheet
                     </h1>
                     <p className="mt-2 text-base leading-relaxed text-gray-600 sm:mt-3 sm:text-lg dark:text-gray-400">
-                        Every tracker payload parameter with its type, warehouse column and an example value. Click any value to copy it.
+                        The main tracker payload parameters with their type, warehouse column and an example value. Click any value to copy it.
                     </p>
                     <div role="note" className="flex items-start gap-2.5 px-4 py-3 mt-5 text-sm leading-relaxed border rounded-xl text-primary-900 bg-primary-50 border-primary-200 dark:text-primary-100 dark:bg-primary-400/10 dark:border-primary-400/25">
                         <InfoIcon className="size-5 shrink-0 text-primary-600 dark:text-primary-300" />
@@ -72,7 +74,7 @@ const Home = () => {
                                 className="font-medium underline underline-offset-2 decoration-primary-400/60 hover:decoration-current"
                             >
                                 official Snowplow docs
-                            </a>. It may be out of date. When in doubt, the official docs are right.
+                            </a>, last checked on <time dateTime={docsCheck.checkedAt}>{formatCheckDate(docsCheck.checkedAt)}</time>. When in doubt, the official docs are right.
                         </p>
                     </div>
                 </div>
@@ -81,7 +83,7 @@ const Home = () => {
                     <p className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
                         {query
                             ? <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{matches}</span> of {TOTAL_PARAMETERS} parameters match “{query}”</>
-                            : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories</>}
+                            : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-600 dark:text-primary-300">*</span> required</span></>}
                     </p>
                     {matches > 0 && <div className="flex items-center gap-1 -mx-2.5 sm:mx-0 sm:-mr-2.5">
                         <button type="button" onClick={() => dispatch('ui/expand')} className={toolbarButton}>
