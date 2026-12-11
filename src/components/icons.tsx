@@ -20,6 +20,7 @@ export const MoonIcon = outline(<path strokeLinecap="round" strokeLinejoin="roun
 export const InfoIcon = outline(<path strokeLinecap="round" strokeLinejoin="round" d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />);
 export const ExpandIcon = outline(<path strokeLinecap="round" strokeLinejoin="round" d="M8.25 15 12 18.75 15.75 15m-7.5-6L12 5.25 15.75 9" />);
 export const CollapseIcon = outline(<path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 12 15.75 8.25 19.5m7.5-15L12 8.25 8.25 4.5" />);
+export const LightBulbIcon = outline(<path strokeLinecap="round" strokeLinejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 0 0 1.5-.189m-1.5.189a6.01 6.01 0 0 1-1.5-.189m3.75 7.478a12.06 12.06 0 0 1-4.5 0m3.75 2.383a14.406 14.406 0 0 1-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 1 0-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />);
 export const WarningIcon = outline(<path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />);
 
 export const GitHubIcon = ({ className = 'size-5' }: IconProps) => (
