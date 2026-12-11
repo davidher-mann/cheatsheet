@@ -56,9 +56,9 @@ const Home = () => {
             />
 
             <main className="flex-1 w-full px-4 mx-auto max-w-screen-2xl sm:px-6">
-                <div className="max-w-5xl pt-6 pb-6 sm:pt-14 sm:pb-8">
+                <div className="max-w-6xl pt-6 pb-6 sm:pt-14 sm:pb-8">
                     <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-4xl dark:text-white">
-                        Snowplow Tracker Protocol cheat sheet
+                        Tracker Protocol cheat sheet <span className="text-gray-500 dark:text-gray-400">for Snowplow</span>
                     </h1>
                     <p className="mt-2 text-base leading-relaxed text-gray-600 sm:mt-3 sm:text-lg dark:text-gray-400">
                         The main tracker payload parameters with their type, warehouse column and an example value. Click any value to copy it.
@@ -66,7 +66,7 @@ const Home = () => {
                     <div role="note" className="flex items-start gap-2.5 px-4 py-3 mt-5 text-sm leading-relaxed border rounded-xl text-primary-900 bg-primary-50 border-primary-200 dark:text-primary-100 dark:bg-primary-400/10 dark:border-primary-400/25">
                         <InfoIcon className="size-5 shrink-0 text-primary-600 dark:text-primary-300" />
                         <p>
-                            <strong className="font-semibold">Non-official reference</strong> compiled from the{' '}
+                            <strong className="font-semibold">Unofficial community project</strong>, compiled from the{' '}
                             <a
                                 href="https://docs.snowplow.io/docs/fundamentals/canonical-event/"
                                 target="_blank"
@@ -74,7 +74,7 @@ const Home = () => {
                                 className="font-medium underline underline-offset-2 decoration-primary-400/60 hover:decoration-current"
                             >
                                 official Snowplow docs
-                            </a>, last checked on <time dateTime={docsCheck.checkedAt}>{formatCheckDate(docsCheck.checkedAt)}</time>. When in doubt, the official docs are right.
+                            </a> (last checked <time dateTime={docsCheck.checkedAt}>{formatCheckDate(docsCheck.checkedAt)}</time>). When in doubt, trust the docs.
                         </p>
                     </div>
                 </div>

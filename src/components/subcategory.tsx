@@ -27,7 +27,7 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     onClick={() => setIsVisible(!isVisible)}
                     aria-expanded={isVisible}
                     aria-controls={panelId}
-                    className="flex items-center w-full gap-2 px-4 py-2.5 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
+                    className="flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
                 >
                     <ChevronRightIcon className={classNames('size-3.5 shrink-0 text-gray-400 transition-transform duration-200 group-hover:text-gray-600 dark:group-hover:text-gray-300', {
                         'rotate-90': isVisible,
@@ -39,7 +39,7 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                             <span className="sr-only"> (required)</span>
                         </>}
                     </span>
-                    <code className="px-1.5 py-0.5 font-mono text-xs font-medium rounded-md text-primary-700 bg-primary-50 ring-1 ring-inset ring-primary-600/15 dark:text-primary-200 dark:bg-primary-400/10 dark:ring-primary-300/20">
+                    <code className="px-2 py-0.5 font-mono text-sm font-semibold rounded-md text-primary-700 bg-primary-50 ring-1 ring-inset ring-primary-600/15 dark:text-primary-200 dark:bg-primary-400/10 dark:ring-primary-300/20">
                         <Highlight text={subcategory.parameter} query={query} />
                     </code>
                 </button>
