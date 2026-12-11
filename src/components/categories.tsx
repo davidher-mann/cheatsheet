@@ -22,10 +22,27 @@ const Categories = ({ cheatsheet, query = '', onClearSearch }: { cheatsheet: Cat
                 <button
                     type="button"
                     onClick={onClearSearch}
-                    className="px-3 py-1.5 mt-5 text-sm font-medium text-white rounded-lg bg-primary hover:bg-primary-700"
+                    className="mt-3 text-sm font-medium text-gray-600 underline underline-offset-2 decoration-gray-300 hover:text-gray-900 hover:decoration-current dark:text-gray-300 dark:decoration-gray-600 dark:hover:text-white"
                 >
                     Clear search
                 </button>
+                <div className="w-full max-w-md p-6 mt-10 bg-white border shadow-sm rounded-2xl border-primary-200 dark:bg-primary-400/10 dark:border-primary-400/25 dark:shadow-none">
+                    <p className="text-lg font-semibold text-gray-900 [text-wrap:balance] dark:text-white">
+                        Stuck on something the cheat sheet doesn’t cover?
+                    </p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-gray-600 [text-wrap:balance] dark:text-gray-300">
+                        I help teams with Snowplow tracking design and pipeline setup.
+                    </p>
+                    <a
+                        href="https://www.hermann.digital/?utm_source=snowplow-cheatsheet&utm_medium=referral&utm_content=no-results"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 mt-5 text-sm font-semibold text-white rounded-lg shadow-sm bg-primary hover:bg-primary-700"
+                    >
+                        Get in touch
+                        <span aria-hidden="true">→</span>
+                    </a>
+                </div>
             </div>
         );
     }
