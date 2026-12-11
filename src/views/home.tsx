@@ -63,10 +63,10 @@ const Home = () => {
                     <p className="mt-2 text-base leading-relaxed text-gray-600 sm:mt-3 sm:text-lg dark:text-gray-400">
                         The main tracker payload parameters with their type, warehouse column and an example value. Click any value to copy it.
                     </p>
-                    <div role="note" className="flex items-start gap-2.5 px-4 py-3 mt-5 text-sm leading-relaxed border rounded-xl text-primary-900 bg-primary-50 border-primary-200 dark:text-primary-100 dark:bg-primary-400/10 dark:border-primary-400/25">
-                        <InfoIcon className="size-5 shrink-0 text-primary-600 dark:text-primary-300" />
+                    <div role="note" className="flex items-start gap-2.5 px-4 py-3 mt-5 text-sm leading-relaxed border rounded-xl text-gray-700 bg-white border-gray-200 dark:text-gray-300 dark:bg-white/5 dark:border-gray-800">
+                        <InfoIcon className="size-5 shrink-0 text-primary-700 dark:text-primary-300" />
                         <p>
-                            <strong className="font-semibold">Unofficial community project</strong>, compiled from the{' '}
+                            <strong className="font-semibold text-gray-900 dark:text-gray-100">Unofficial community project</strong>, compiled from the{' '}
                             <a
                                 href="https://docs.snowplow.io/docs/fundamentals/canonical-event/"
                                 target="_blank"

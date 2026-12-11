@@ -8,23 +8,32 @@ import useBus from 'use-bus';
 
 const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryModel; query?: string }) => {
     const [isVisible, setIsVisible] = useState(false);
+    // Only a parameter the user opened by hand gets the outline; "expand all"
+    // and search open many at once, where outlines would stack up.
+    const [openedByUser, setOpenedByUser] = useState(false);
     const panelId = `panel-${subcategory.parameter}-${subcategory.title}`.replace(/[^\w-]/g, '-');
 
-    useBus('ui/expand', () => setIsVisible(true));
-    useBus('ui/collapse', () => setIsVisible(false));
+    useBus('ui/expand', () => { setIsVisible(true); setOpenedByUser(false); });
+    useBus('ui/collapse', () => { setIsVisible(false); setOpenedByUser(false); });
 
     // Search results open up so the matching rows are visible right away;
     // clearing the search returns to the collapsed overview.
     useEffect(() => {
         setIsVisible(query !== '');
+        setOpenedByUser(false);
     }, [query]);
 
     return (
-        <div>
+        // A thin inset teal ring marks the open parameter; inset so it doesn't shift the layout.
+        // The last item follows the card's rounded bottom corners (12px radius minus its 1px border),
+        // otherwise the card clips the ring's square corners.
+        <div className={classNames('transition-shadow last:rounded-b-[11px]', {
+            'ring-1 ring-inset ring-primary-500/40 dark:ring-primary-400/40': isVisible && openedByUser,
+        })}>
             <h3>
                 <button
                     type="button"
-                    onClick={() => setIsVisible(!isVisible)}
+                    onClick={() => { setIsVisible(!isVisible); setOpenedByUser(!isVisible); }}
                     aria-expanded={isVisible}
                     aria-controls={panelId}
                     className="flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
