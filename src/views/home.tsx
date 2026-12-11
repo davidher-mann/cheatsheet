@@ -83,7 +83,7 @@ const Home = () => {
                     <p className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
                         {query
                             ? <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{matches}</span> of {TOTAL_PARAMETERS} parameters match “{query}”</>
-                            : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-600 dark:text-primary-300">*</span> required</span></>}
+                            : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-700 dark:text-primary-300">*</span> required</span></>}
                     </p>
                     {matches > 0 && <div className="flex items-center gap-1 -mx-2.5 sm:mx-0 sm:-mr-2.5">
                         <button type="button" onClick={() => dispatch('ui/expand')} className={toolbarButton}>

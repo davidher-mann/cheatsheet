@@ -35,7 +35,7 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     <span className="flex-1 text-sm text-gray-700 dark:text-gray-300">
                         <Highlight text={subcategory.title} query={query} />
                         {subcategory.required && <>
-                            <span aria-hidden="true" title="Required" className="ml-0.5 font-semibold text-primary-600 dark:text-primary-300">*</span>
+                            <span aria-hidden="true" title="Required" className="ml-0.5 font-semibold text-primary-700 dark:text-primary-300">*</span>
                             <span className="sr-only"> (required)</span>
                         </>}
                     </span>
