@@ -84,10 +84,16 @@ export const operatorValues = (cheatsheet: Category[], operator: Operator): Sugg
     return Array.from(byName.values());
 };
 
+// Words written together in a column name, with where the second word starts: "id" in
+// domain_userid and network_userid is a word of its own, so "column:id" offers them.
+const JOINED_WORDS: [string, number][] = [['userid', 'user'.length]];
+
 // Whether a word of a snake_case name other than the first starts with `wanted`: "url" in "page_url".
 const startsLaterWord = (name: string, wanted: string): boolean => {
     for (let underscore = name.indexOf('_'); underscore >= 0; underscore = name.indexOf('_', underscore + 1)) {
-        if (name.startsWith(wanted, underscore + 1)) return true;
+        const word = underscore + 1;
+        if (name.startsWith(wanted, word)) return true;
+        if (JOINED_WORDS.some(([joined, second]) => name.startsWith(joined, word) && name.startsWith(wanted, word + second))) return true;
     }
     return false;
 };

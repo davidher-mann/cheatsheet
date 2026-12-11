@@ -178,6 +178,14 @@ describe('value suggestions', () => {
         expect(suggestValues(columns, 'idth', 'column').map(s => s.value)).toEqual(['doc_width']);
     });
 
+    test('counts the id in a joined userid as a word of its own', () => {
+        const columns = ['event_id', 'domain_userid', 'domain_sessionid', 'width_id_x', 'useridx'].map(name => ({ value: name, insert: name, complete: true, title: name }));
+        expect(suggestValues(columns, 'id', 'column').map(s => s.value)).toEqual(['event_id', 'domain_userid', 'width_id_x']);
+        expect(suggestValues(columns, 'user', 'column').map(s => s.value)).toEqual(['useridx', 'domain_userid']);
+        expect(suggestValues(columns, 'user_id', 'column')).toEqual([]);
+        expect(suggestValues(columns, 'id', 'parameter').map(s => s.value)).toEqual(['event_id', 'domain_userid', 'domain_sessionid', 'width_id_x', 'useridx']);
+    });
+
     test('in the real data, "parameter:co" offers no tr_co and "parameter:e" only names starting with e', () => {
         const cheatsheet = require('../modules/cheatsheet.json');
         const parameters = operatorValues(cheatsheet, 'parameter');
