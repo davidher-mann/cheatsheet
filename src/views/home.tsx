@@ -54,7 +54,7 @@ const Home = () => {
             />
 
             <main className="flex-1 w-full px-4 mx-auto max-w-screen-2xl sm:px-6">
-                <div className="max-w-3xl pt-6 pb-6 sm:pt-14 sm:pb-8">
+                <div className="max-w-5xl pt-6 pb-6 sm:pt-14 sm:pb-8">
                     <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-4xl dark:text-white">
                         Snowplow Tracker Protocol cheat sheet
                     </h1>
