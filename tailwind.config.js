@@ -6,19 +6,20 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Snowplow purple; DEFAULT keeps the existing `primary` utilities working.
+        // Teal accent: deliberately not Snowplow's purple, so the page isn't mistaken
+        // for the official docs. DEFAULT is the 700 shade so white button text stays readable.
         primary: {
-          DEFAULT: "#6638b8",
-          50: "#f5f1fc",
-          100: "#ebe3f8",
-          200: "#d6c6f1",
-          300: "#b89ce6",
-          400: "#9a72d8",
-          500: "#7d4fc9",
-          600: "#6638b8",
-          700: "#552e9a",
-          800: "#46277d",
-          900: "#3a2266",
+          DEFAULT: "#0f766e",
+          50: "#f0fdfa",
+          100: "#ccfbf1",
+          200: "#99f6e4",
+          300: "#5eead4",
+          400: "#2dd4bf",
+          500: "#14b8a6",
+          600: "#0d9488",
+          700: "#0f766e",
+          800: "#115e59",
+          900: "#134e4a",
         },
       },
       fontFamily: {

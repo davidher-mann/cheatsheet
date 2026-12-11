@@ -22,7 +22,7 @@
     }
 
     :focus-visible {
-        @apply outline-none ring-2 ring-primary-500 ring-offset-2 ring-offset-white dark:ring-primary-400 dark:ring-offset-gray-950;
+        @apply outline-none ring-2 ring-primary-700 ring-offset-2 ring-offset-white dark:ring-primary-400 dark:ring-offset-gray-950;
     }
 
     /* Hide the native clear button; the search field has its own. */

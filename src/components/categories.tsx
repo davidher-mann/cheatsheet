@@ -37,7 +37,7 @@ const Categories = ({ cheatsheet, query = '', onClearSearch }: { cheatsheet: Cat
                         href="https://www.hermann.digital/?utm_source=snowplow-cheatsheet&utm_medium=referral&utm_content=no-results"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 mt-5 text-sm font-semibold text-white rounded-lg shadow-sm bg-primary hover:bg-primary-700"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 mt-5 text-sm font-semibold text-white rounded-lg shadow-sm bg-primary hover:bg-primary-800"
                     >
                         Get in touch
                         <span aria-hidden="true">→</span>
