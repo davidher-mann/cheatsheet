@@ -44,6 +44,9 @@ const llmsTxt = () => [
     + 'An array of categories `{title, link, note?, content}`; each item of `content` is '
     + '`{title, parameter, link, description, required?, table}` and `table` holds '
     + '`[label, value]` pairs such as `["column_name:", "name_tracker"]`',
+    '- [MCP server](/mcp): remote MCP server (Streamable HTTP, no auth, read-only) with the tools '
+    + 'lookup_parameter, search_parameters, list_categories and decode_payload, which turns a raw '
+    + 'tracker GET URL or POST body into named fields with their warehouse columns',
     '',
     '## Categories',
     '',
