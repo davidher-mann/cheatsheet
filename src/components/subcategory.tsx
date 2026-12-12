@@ -3,6 +3,7 @@ import classNames from "classnames";
 import SubcategoryModel from '../modules/models/subcategory';
 import InfoTable from './infoTable';
 import Highlight from './highlight';
+import CopyLinkButton from './copyLinkButton';
 import { isActiveSearch, matchingColumnName, parseQuery } from '../utils/filterCheatsheet';
 import { ChevronRightIcon, ExternalLinkIcon } from './icons';
 import useBus from 'use-bus';
@@ -74,15 +75,19 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     <Highlight text={subcategory.description} query={search.text} />
                 </p>
                 <InfoTable table={subcategory.table} query={search.text} rowHighlights={rowHighlights} />
-                <a
-                    href={subcategory.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 mt-2.5 text-xs font-medium rounded text-primary-700 hover:text-primary-900 hover:underline dark:text-primary-300 dark:hover:text-primary-200"
-                >
-                    Snowplow docs
-                    <ExternalLinkIcon className="size-3" />
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mt-2.5">
+                    <a
+                        href={subcategory.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium rounded text-primary-700 hover:text-primary-900 hover:underline dark:text-primary-300 dark:hover:text-primary-200"
+                    >
+                        Snowplow docs
+                        <ExternalLinkIcon className="size-3" />
+                    </a>
+                    {/* Inside the panel, so it only shows on an open parameter; on the right, apart from the docs link. */}
+                    <CopyLinkButton parameter={subcategory.parameter} />
+                </div>
             </div>
         </div>
     );

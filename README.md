@@ -6,7 +6,7 @@ A non-official, searchable cheat sheet of the [Snowplow Tracker Protocol](https:
 
 - Search parameters, column names, examples and descriptions; matches are highlighted and opened.
 - The search is kept in the URL (`/?q=tr_tt`, `/?q=column:page_url`), so a search can be shared as a link. The page can be added to the browser as a search engine: Firefox offers it from the address bar (`public/opensearch.xml`); in Chrome add it under Settings → Search engine → Site search with the URL `…/?q=%s`.
-- Click any value to copy it. Press <kbd>/</kbd> to jump to the search, <kbd>Esc</kbd> to clear it.
+- Click any value to copy it. An open parameter offers **Copy link**, a link to the page filtered to that parameter (`/?q=parameter:tna`). Press <kbd>/</kbd> to jump to the search, <kbd>Esc</kbd> to clear it.
 - Light and dark mode.
 
 Built with React, TypeScript and Tailwind CSS, based on the [Tailwind Components cheat sheet](https://github.com/tailwindcomponents/cheatsheet).
