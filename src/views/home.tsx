@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import { dispatch } from 'use-bus';
 
@@ -72,6 +72,18 @@ const Home = () => {
         if (readSearchParam(history.location.search) === query) return;
         history.replace({ ...history.location, search: withSearchParam(history.location.search, query) });
     }, [query, history]);
+
+    // And the other way: a URL change this page didn't make (the header logo links to "/", Back and
+    // Forward) sets the search. The ref keeps this from running on query changes, which would undo
+    // a new query before the effect above has written it to the URL.
+    const queryRef = useRef(query);
+    queryRef.current = query;
+    useEffect(() => {
+        const fromUrl = readSearchParam(location.search);
+        if (fromUrl === queryRef.current) return;
+        setInput(fromUrl);
+        setQuery(fromUrl);
+    }, [location.search]);
 
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);

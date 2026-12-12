@@ -93,6 +93,8 @@ describe('Home search debounce', () => {
 
 describe('Home search in the URL', () => {
     let url = '';
+    let action = '';
+    let push: (path: string) => void = () => {};
 
     beforeEach(() => {
         jest.useFakeTimers();
@@ -106,7 +108,12 @@ describe('Home search in the URL', () => {
     const open = (entry: string) => render(
         <MemoryRouter initialEntries={[entry]}>
             <Home />
-            <Route render={({ location }) => { url = location.pathname + location.search; return null; }} />
+            <Route render={({ location, history }) => {
+                url = location.pathname + location.search + location.hash;
+                action = history.action;
+                push = history.push;
+                return null;
+            }} />
         </MemoryRouter>
     );
     const field = () => screen.getByRole('combobox', { name: 'Search parameters' }) as HTMLInputElement;
@@ -127,9 +134,36 @@ describe('Home search in the URL', () => {
         expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
     });
 
+    test('a blank ?q= is the overview too', () => {
+        open('/?q=%20%20');
+        expect(field().value).toBe('');
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+    });
+
+    test('the URL is replaced, not pushed, and other parameters and the hash are kept', () => {
+        open('/?ref=x#top');
+        fireEvent.change(field(), { target: { value: 'timestamp' } });
+        expect(url).toBe('/?ref=x&q=timestamp#top');
+        expect(action).toBe('REPLACE');
+        fireEvent.change(field(), { target: { value: '' } });
+        expect(url).toBe('/?ref=x#top');
+    });
+
+    test('a URL change from elsewhere (the header logo, Back) sets the search', () => {
+        open('/?q=timestamp');
+        act(() => { push('/'); });
+        expect(field().value).toBe('');
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+        act(() => { push('/?q=dtm'); });
+        expect(field().value).toBe('dtm');
+        expect(status()).toMatch(/parameters match “dtm”/);
+    });
+
     test('a search is written to the URL, with a readable colon', () => {
         open('/');
         fireEvent.change(field(), { target: { value: 'column:page_url' } });
+        // The URL follows the search, not each keystroke: it waits for the typing pause too.
+        expect(url).toBe('/');
         act(() => { jest.advanceTimersByTime(300); });
         expect(url).toBe('/?q=column:page_url');
     });
