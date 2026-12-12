@@ -60,7 +60,8 @@ describe('Decode page', () => {
         expect(within(event).getByText('2024-12-12T08:00:00.000Z')).toBeInTheDocument();
         expect(within(event).getByText('Entities (1)')).toBeInTheDocument();
         expect(within(event).getByText('contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1')).toBeInTheDocument();
-        expect(within(event).getByText('contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1_0_0')).toBeInTheDocument();
+        // Only the current column name: BigQuery Loader 1.x's full-version name (…_1_0_0) is not shown.
+        expect(within(event).queryByText('contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1_0_0')).not.toBeInTheDocument();
         expect(screen.getByText(/1 event · GET query string/)).toBeInTheDocument();
     });
 
@@ -131,13 +132,90 @@ describe('Decode page', () => {
         expect(url).toBe('/?q=column:page_url');
     });
 
+    test('the header search waits while an operator is still being completed', () => {
+        open();
+        const search = screen.getByRole('combobox', { name: 'Search parameters' });
+        // "par" could become "parameter:": no jump to the home page in the middle of typing it.
+        fireEvent.change(search, { target: { value: 'par' } });
+        act(() => { jest.advanceTimersByTime(1000); });
+        expect(url).toBe('/decode');
+        fireEvent.change(search, { target: { value: 'parameter:' } });
+        act(() => { jest.advanceTimersByTime(1000); });
+        expect(url).toBe('/decode');
+        // The panel offers column names: "column:con" finds nothing yet, so it waits for a pick.
+        fireEvent.change(search, { target: { value: 'column:con' } });
+        act(() => { jest.advanceTimersByTime(1000); });
+        expect(url).toBe('/decode');
+        expect(screen.getByRole('listbox')).toBeInTheDocument();
+        // Clicking into the decoder doesn't release it.
+        fireEvent.blur(search);
+        act(() => { jest.advanceTimersByTime(1000); });
+        expect(url).toBe('/decode');
+    });
+
+    test('"par " with a space is a plain search, as the search field sees it', () => {
+        open();
+        fireEvent.change(screen.getByRole('combobox', { name: 'Search parameters' }), { target: { value: 'par ' } });
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(url).toBe('/?q=par');
+    });
+
+    test('Enter on a text that could become an operator searches it at once', () => {
+        open();
+        const search = screen.getByRole('combobox', { name: 'Search parameters' });
+        act(() => { search.focus(); });
+        fireEvent.change(search, { target: { value: 'par' } });
+        fireEvent.keyDown(search, { key: 'Enter' });
+        expect(url).toBe('/?q=par');
+    });
+
+    test('wide screens focus the decoder field, not the header search', () => {
+        window.matchMedia = jest.fn().mockReturnValue({ matches: true }) as any;
+        open();
+        expect(document.activeElement).toBe(textarea());
+    });
+
+    test('a broken JSON body pasted into the header search is decoded here, not searched', () => {
+        open();
+        fireEvent.change(screen.getByRole('combobox', { name: 'Search parameters' }), { target: { value: '{"schema": "iglu:…/payload_data/jsonschema/1-0-4", "data": [{"e": "pv", "duid": "85' } });
+        act(() => { jest.advanceTimersByTime(1000); });
+        expect(url).toBe('/decode');
+        expect(screen.getByText(/Input starts like JSON but is not valid JSON/)).toBeInTheDocument();
+    });
+
+    test('editing a handed-over request drops it from router state, so Back does not bring it back', () => {
+        open(EXAMPLE_REQUEST);
+        expect(state).toEqual({ input: EXAMPLE_REQUEST });
+        fireEvent.change(textarea(), { target: { value: 'e=pv&tv=1' } });
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(state).toBeUndefined();
+        expect(url).toBe('/decode');
+    });
+
+    test('shows a decoded empty object as {} and a page title "see entities" as text', () => {
+        open('e=pv&co=%7B%7D&page=see%20entities&eid=1&aid=a&p=web&tv=1');
+        expect(screen.getByText('{}')).toBeInTheDocument();
+        expect(screen.getByText('see entities')).toBeInTheDocument();
+        expect(screen.queryByText(/Entities, below/)).not.toBeInTheDocument();
+    });
+
+    test('an empty entity list says so instead of pointing at a missing section', () => {
+        open(`e=pv&co=${encodeURIComponent('{"schema":"iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0","data":[]}')}&eid=1&aid=a&p=web&tv=1`);
+        expect(screen.getByText('No entities')).toBeInTheDocument();
+        expect(screen.queryByText(/Entities, below/)).not.toBeInTheDocument();
+    });
+
     test('a request pasted into the header search is decoded here, not searched', () => {
         open();
         const search = screen.getByRole('combobox', { name: 'Search parameters' }) as HTMLInputElement;
+        // A paste lands in a focused field.
+        act(() => { search.focus(); });
         fireEvent.change(search, { target: { value: EXAMPLE_REQUEST } });
         act(() => { jest.advanceTimersByTime(1000); });
         expect(url).toBe('/decode');
         expect(search.value).toBe('');
+        expect(document.activeElement).toBe(textarea());
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
         expect(textarea().value).toBe(EXAMPLE_REQUEST);
         expect(events()).toHaveLength(1);
     });

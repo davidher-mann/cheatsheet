@@ -20,10 +20,10 @@ export interface DecodedField {
 
 export interface SelfDescribingJson {
     schema: string;
-    // The column the cheat sheet names (Snowflake, Databricks): ..._<major>.
+    // The warehouse column: ..._<major>, as every current loader names it (Snowflake, Databricks,
+    // Redshift, and BigQuery since Loader 2.0). BigQuery Loader 1.x, and 2.x with legacyColumnMode,
+    // append the full version instead; that legacy form is deliberately not shown.
     column_name?: string;
-    // BigQuery appends the full version: ..._<major>_<minor>_<patch>.
-    bigquery_column_name?: string;
     data: unknown;
 }
 
@@ -95,14 +95,13 @@ export const utf8Decode = (bytes: number[]): string => {
 
 export const decodeBase64Json = (value: string): unknown => JSON.parse(utf8Decode(base64ToBytes(value)));
 
-// "iglu:com.acme/my_event/jsonschema/1-0-2" → the warehouse column names for it.
+// "iglu:com.acme/my_event/jsonschema/1-0-2" → the warehouse column for it.
 export const columnsForSchema = (prefix: 'unstruct_event' | 'contexts', schema: string)
-    : { column_name?: string; bigquery_column_name?: string } => {
+    : { column_name?: string } => {
     const match = /^iglu:([^/]+)\/([^/]+)\/[^/]+\/(\d+)-(\d+)-(\d+)$/.exec(schema);
     if (!match) return {};
     const snake = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toLowerCase();
-    const base = `${prefix}_${snake(match[1])}_${snake(match[2])}_${match[3]}`;
-    return { column_name: base, bigquery_column_name: `${base}_${match[4]}_${match[5]}` };
+    return { column_name: `${prefix}_${snake(match[1])}_${snake(match[2])}_${match[3]}` };
 };
 
 const toSelfDescribing = (prefix: 'unstruct_event' | 'contexts', json: unknown): SelfDescribingJson | undefined => {
@@ -127,7 +126,8 @@ interface RawField {
 
 const decodeEvent = (rawFields: RawField[]): DecodedEvent => {
     const event: DecodedEvent = { fields: [], warnings: [] };
-    const seen: { [name: string]: string } = {};
+    // No prototype: a parameter named toString or constructor is just a name.
+    const seen: { [name: string]: string } = Object.create(null);
 
     rawFields.forEach(({ name, value, json, fromQuery }) => {
         const parameter = getPayloadParameter(name);
@@ -212,7 +212,7 @@ const decodeEvent = (rawFields: RawField[]): DecodedEvent => {
 
     const e = seen.e;
     if (e !== undefined) {
-        event.event_type = EVENT_TYPES[e] ? `${e} → ${EVENT_TYPES[e]}` : e;
+        event.event_type = Object.prototype.hasOwnProperty.call(EVENT_TYPES, e) ? `${e} → ${EVENT_TYPES[e]}` : e;
     }
     PARAMETERS.forEach(p => {
         if (!p.required || p.header || seen[p.parameter] !== undefined) return;
@@ -308,19 +308,14 @@ export const decodePayload = (input: string): DecodeResult => {
 };
 
 // Whether text typed into the search looks like a tracker request rather than a search, so the
-// page can offer to decode it (and keep it out of the URL). True for JSON (a POST body, an event or
-// an array of events), and for a URL or query string with an event type (e=pv) plus at least one
-// other parameter the cheat sheet knows. "dtm", "parameter:e" or a bare "e=pv" stay searches.
+// page can offer to decode it (and keep it out of the URL). True for anything that starts like JSON
+// (a POST body, an event or an array of events, even cut off or broken: no search starts with { or [,
+// and a broken body must stay out of the URL too; the decoder then says what's wrong with it), and
+// for a URL or query string with an event type (e=pv) plus at least one other parameter the cheat
+// sheet knows. "dtm", "parameter:e" or a bare "e=pv" stay searches.
 export const looksLikeRequest = (input: string): boolean => {
     const text = input.trim();
-    if (text.charAt(0) === '{' || text.charAt(0) === '[') {
-        try {
-            JSON.parse(text);
-            return true;
-        } catch (e) {
-            return false;
-        }
-    }
+    if (text.charAt(0) === '{' || text.charAt(0) === '[') return true;
     if (!/(^|[?&\s])e=[a-z]{2,3}(&|#|\s|$)/.test(text)) return false;
     const names = text.match(/(?:^|[?&\s])[A-Za-z_]+(?==)/g) || [];
     return names

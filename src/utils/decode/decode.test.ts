@@ -90,7 +90,6 @@ describe('decodePayload: GET request', () => {
         expect(event.entities).toEqual([{
             schema: 'iglu:com.snowplowanalytics.snowplow/client_side_bot_detection/jsonschema/1-0-0',
             column_name: 'contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1',
-            bigquery_column_name: 'contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1_0_0',
             data: { bot: false, kind: null },
         }]);
     });
@@ -108,7 +107,6 @@ describe('decodePayload: GET request', () => {
         expect(ue.self_describing_event).toEqual({
             schema: 'iglu:com.snowplowanalytics.snowplow/link_click/jsonschema/1-0-1',
             column_name: 'unstruct_event_com_snowplowanalytics_snowplow_link_click_1',
-            bigquery_column_name: 'unstruct_event_com_snowplowanalytics_snowplow_link_click_1_0_1',
             data: { targetUrl: 'https://snowplow.io' },
         });
     });
@@ -209,6 +207,13 @@ describe('Base64', () => {
         expect(() => base64ToBytes('a')).toThrow('not valid Base64');
     });
 
+    test('treats prototype names as plain parameter names', () => {
+        const event = decodePayload('e=toString&toString=1&constructor=2&eid=1&aid=a&p=web&tv=1').events[0];
+        expect(event.event_type).toBe('toString');
+        expect(event.warnings.some(w => w.indexOf('more than once') !== -1)).toBe(false);
+        expect(field(event, 'constructor').known).toBe(false);
+    });
+
     test('keeps a literal + of standard Base64 in a GET value', () => {
         const event = decodePayload('e=pv&cx=eyJhIjoiPj4+In0=').events[0];
         expect(field(event, 'cx').decoded).toEqual({ a: '>>>' });
@@ -217,7 +222,6 @@ describe('Base64', () => {
     test('names columns after vendor, snake_case name and version', () => {
         expect(columnsForSchema('contexts', 'iglu:com.acme/myEvent-v2/jsonschema/3-1-0')).toEqual({
             column_name: 'contexts_com_acme_my_event_v2_3',
-            bigquery_column_name: 'contexts_com_acme_my_event_v2_3_1_0',
         });
         expect(columnsForSchema('contexts', 'not a schema')).toEqual({});
     });
@@ -233,11 +237,14 @@ describe('looksLikeRequest', () => {
         expect(looksLikeRequest(POST_BODY)).toBe(true);
         expect(looksLikeRequest('{"e": "pv"}')).toBe(true);
         expect(looksLikeRequest('[{"e": "pv"}]')).toBe(true);
+        // Cut off or broken JSON too: it would otherwise be searched, and so written to the URL.
+        expect(looksLikeRequest('{"schema": "iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4", "data": [{"e": "pv", "duid": "85')).toBe(true);
+        expect(looksLikeRequest('[unclosed')).toBe(true);
     });
 
     test('stays false for searches', () => {
         ['', 'dtm', 'e', 'parameter:e', 'parameter:url', 'column:page_url', 'timestamp',
-            'e=pv', 'e=pv&foo=1', 'e=pageview&tv=1', 'x=pv&tv=1', 'se=pv&tv=1', '{"e": "pv"', '[unclosed']
+            'e=pv', 'e=pv&foo=1', 'e=pageview&tv=1', 'x=pv&tv=1', 'se=pv&tv=1']
             .forEach(text => expect([text, looksLikeRequest(text)]).toEqual([text, false]));
     });
 });

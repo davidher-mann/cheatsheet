@@ -1,18 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useHistory, useLocation } from 'react-router-dom';
 import classNames from 'classnames';
 
 import { DecodedEvent, DecodedField, DecodeResult, SelfDescribingJson, decodePayload, looksLikeRequest } from '../utils/decode/decode';
 import { copyTextToClipboard } from '../utils/copyTextToClipboard';
+import { filterCheatsheet, isActiveSearch, splitOperator } from '../utils/filterCheatsheet';
+import Category from '../modules/models/category';
+import cheatsheetData from '../modules/cheatsheet.json';
 import { parameterLink } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
 import Header from '../components/header';
+import { operatorFor } from '../components/searchBar';
 import Footer from '../components/footer';
 import { Toast } from '../components/toast';
 import { InfoIcon, WarningIcon } from '../components/icons';
 
 const TITLE = 'Decode a tracker request · Tracker Protocol cheat sheet';
+
+const findsAnything = (query: string) => filterCheatsheet(cheatsheetData as Category[], query)
+    .some(category => category.content.some(subcategory => subcategory.table.length > 0));
 
 // A page view as the JavaScript tracker v4 sends it with GET, with a Base64 entity (cx).
 export const EXAMPLE_REQUEST = 'https://collector.example.com/i?e=pv'
@@ -46,7 +53,7 @@ const preview = (text: string): string => text.length > 40 ? text.slice(0, 37) +
 // anything else that isn't text (JSON that didn't have the expected shape) as JSON.
 const asText = (value: unknown): string => {
     if (typeof value === 'string') return value;
-    if (value && typeof value === 'object' && !Array.isArray(value)
+    if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0
         && Object.values(value).every(v => typeof v === 'number')) {
         return Object.entries(value).map(([column, v]) => `${column}: ${v}`).join('\n');
     }
@@ -72,9 +79,14 @@ const Warnings = ({ warnings }: { warnings: string[] }) => warnings.length === 0
 );
 
 // The value column: the decoded value when it differs, with the value as sent beneath it.
-const FieldValue = ({ field, copy }: { field: DecodedField; copy: CopyFn }) => {
-    const pointer = field.decoded === 'see entities' ? 'Entities, below'
-        : field.decoded === 'see self_describing_event' ? 'Self-describing event, below'
+// The decoder points ue_px/ue_pr and cx/co at the sections below with these two strings; any other
+// field that decodes to the same text (page=see%20entities) is just text.
+const POINTER_FIELDS = ['ue_px', 'ue_pr', 'cx', 'co'];
+const FieldValue = ({ field, hasEntities, copy }: { field: DecodedField; hasEntities: boolean; copy: CopyFn }) => {
+    // An envelope with an empty list (or only entities without a schema) has no section below.
+    const pointer = POINTER_FIELDS.indexOf(field.parameter) === -1 ? undefined
+        : field.decoded === 'see entities' ? (hasEntities ? 'Entities, below ↓' : 'No entities')
+        : field.decoded === 'see self_describing_event' ? 'Self-describing event, below ↓'
         : undefined;
     const decoded = field.decoded === undefined || pointer ? undefined : asText(field.decoded);
     return (
@@ -84,7 +96,7 @@ const FieldValue = ({ field, copy }: { field: DecodedField; copy: CopyFn }) => {
                     {decoded}
                 </button>
             )}
-            {pointer && <span className="font-sans text-xs text-gray-500 dark:text-gray-400">{pointer} ↓</span>}
+            {pointer && <span className="font-sans text-xs text-gray-500 dark:text-gray-400">{pointer}</span>}
             <button
                 type="button"
                 onClick={() => copy(field.value)}
@@ -99,7 +111,7 @@ const FieldValue = ({ field, copy }: { field: DecodedField; copy: CopyFn }) => {
     );
 };
 
-const FieldsTable = ({ fields, copy }: { fields: DecodedField[]; copy: CopyFn }) => (
+const FieldsTable = ({ fields, hasEntities, copy }: { fields: DecodedField[]; hasEntities: boolean; copy: CopyFn }) => (
     // Wide on purpose: on a phone the table scrolls sideways instead of squeezing the values.
     <div className="overflow-x-auto">
         <table className="w-full min-w-[40rem] text-sm text-left">
@@ -128,7 +140,7 @@ const FieldsTable = ({ fields, copy }: { fields: DecodedField[]; copy: CopyFn })
                             {field.column_name ?? <span className="text-gray-400 dark:text-gray-600">–</span>}
                         </td>
                         <td className="px-4 py-2 font-mono text-[0.8125rem] leading-5 w-1/2">
-                            <FieldValue field={field} copy={copy} />
+                            <FieldValue field={field} hasEntities={hasEntities} copy={copy} />
                         </td>
                     </tr>
                 ))}
@@ -153,7 +165,6 @@ const SelfDescribing = ({ json, copy }: { json: SelfDescribingJson; copy: CopyFn
             <dl className="space-y-1">
                 <Row label="Schema" value={json.schema} copy={copy} />
                 <Row label="Column" value={json.column_name} copy={copy} />
-                <Row label="BigQuery column" value={json.bigquery_column_name} copy={copy} />
             </dl>
             <pre className="p-3 mt-2 overflow-x-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-gray-50 rounded-lg dark:text-gray-100 dark:bg-gray-950">
                 <button type="button" onClick={() => copy(data)} title="Click to copy" className="text-left rounded cursor-copy">{data}</button>
@@ -172,7 +183,7 @@ const EventCard = ({ event, index, count, format, copy }: { event: DecodedEvent;
             <span className="text-xs text-gray-500 dark:text-gray-400">{format}</span>
         </header>
         <Warnings warnings={event.warnings} />
-        <FieldsTable fields={event.fields} copy={copy} />
+        <FieldsTable fields={event.fields} hasEntities={!!event.entities && event.entities.length > 0} copy={copy} />
         {event.self_describing_event && <>
             <h3 className={classNames(sectionHeading, 'border-t')}>Self-describing event</h3>
             <SelfDescribing json={event.self_describing_event} copy={copy} />
@@ -194,6 +205,7 @@ const Decode = () => {
     const [input, setInput] = useState(initial);
     const [text, setText] = useState(initial);
     const [search, setSearch] = useState('');
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
     const [toast, setToast] = useState<{ text: string; isError: boolean; id: number } | undefined>();
 
@@ -204,6 +216,19 @@ const Decode = () => {
         document.title = TITLE;
         return () => { document.title = previous; };
     }, []);
+
+    // Wide screens focus the decoder's field, not the header search (see SearchBar's autoFocus), so
+    // a request pasted right after arriving is decoded here. Phones focus nothing: no keyboard pop-up.
+    useEffect(() => {
+        if (window.matchMedia?.('(min-width: 1024px)').matches) textareaRef.current?.focus();
+    }, []);
+
+    // A request handed over from the search waits in router state. Once the field holds something
+    // else, drop it, so Back to this page doesn't bring back a request that was edited or replaced.
+    useEffect(() => {
+        const handedOver = (history.location.state as DecodeLocationState)?.input;
+        if (handedOver !== undefined && handedOver !== text) history.replace({ ...history.location, state: undefined });
+    }, [text, history]);
 
     // Decoding redraws the whole result, so it waits for a typing pause, like the search.
     useEffect(() => {
@@ -219,7 +244,11 @@ const Decode = () => {
     }, [toast]);
 
     // The header search searches the cheat sheet: a search typed here opens it on the home page,
-    // after the same typing pause. A request pasted into it is decoded here instead, so it never
+    // after the same typing pause. It waits while the search isn't finished: while an operator is
+    // being typed ("par" → "parameter:"; Enter there searches the text at once), while only an
+    // operator is typed ("parameter:"), and while an operator search finds nothing yet
+    // ("column:con": pick a suggestion), also after the field loses focus, so clicking into the
+    // decoder doesn't jump away. A request pasted into it is decoded here instead, so it never
     // reaches the URL.
     useEffect(() => {
         const query = search.trim();
@@ -228,8 +257,12 @@ const Decode = () => {
             setSearch('');
             setInput(query);
             setText(query);
+            // Out of the header search, which would otherwise show its tips for the emptied field.
+            textareaRef.current?.focus();
             return;
         }
+        // operatorFor gets the text as typed, as SearchBar does: "par " (with a space) is no operator.
+        if (!isActiveSearch(query) || operatorFor(search) || (splitOperator(query) && !findsAnything(query))) return;
         const timer = window.setTimeout(() => history.push(`/?q=${encodeURIComponent(query).replace(/%3A/gi, ':')}`), 300);
         return () => window.clearTimeout(timer);
     }, [search, history]);
@@ -248,8 +281,6 @@ const Decode = () => {
     const fill = (value: string) => {
         setInput(value);
         setText(value);
-        // Back to this page shouldn't bring back a request from the search once it's gone.
-        if (location.state?.input !== undefined) history.replace({ ...history.location, state: undefined });
     };
 
     return (
@@ -262,6 +293,7 @@ const Decode = () => {
                     if (immediate && value.trim() && !looksLikeRequest(value)) history.push(`/?q=${encodeURIComponent(value.trim()).replace(/%3A/gi, ':')}`);
                 }}
                 onClearSearch={() => setSearch('')}
+                autoFocusSearch={false}
                 theme={theme}
                 onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             />
@@ -285,6 +317,7 @@ const Decode = () => {
                 <div className="max-w-6xl mb-8">
                     <label htmlFor="decode-input" className="block mb-2 text-sm font-medium text-gray-900 dark:text-gray-100">Tracker request</label>
                     <textarea
+                        ref={textareaRef}
                         id="decode-input"
                         rows={6}
                         value={input}
