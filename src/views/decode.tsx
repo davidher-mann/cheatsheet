@@ -122,7 +122,7 @@ const FieldsTable = ({ fields, copy }: { fields: DecodedField[]; copy: CopyFn })
                         <td className="px-4 py-2 text-gray-700 dark:text-gray-300">
                             {field.known
                                 ? field.title
-                                : <span className="inline-flex px-1.5 text-xs font-medium rounded py-0.5 text-amber-900 bg-amber-100 dark:text-amber-200 dark:bg-amber-400/15">Not in the cheat sheet</span>}
+                                : <span className="inline-flex px-1.5 text-xs font-medium whitespace-nowrap rounded py-0.5 text-amber-900 bg-amber-100 dark:text-amber-200 dark:bg-amber-400/15">Not in the cheat sheet</span>}
                         </td>
                         <td className="px-4 py-2 font-mono text-[0.8125rem] text-gray-700 dark:text-gray-300">
                             {field.column_name ?? <span className="text-gray-400 dark:text-gray-600">–</span>}
