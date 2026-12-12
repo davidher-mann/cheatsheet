@@ -3,6 +3,7 @@ import classNames from "classnames";
 import SubcategoryModel from '../modules/models/subcategory';
 import InfoTable from './infoTable';
 import Highlight from './highlight';
+import CopyLinkButton from './copyLinkButton';
 import { isActiveSearch, matchingColumnName, parseQuery } from '../utils/filterCheatsheet';
 import { ChevronRightIcon, ExternalLinkIcon } from './icons';
 import useBus from 'use-bus';
@@ -48,7 +49,11 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     onClick={() => { setIsVisible(!isVisible); setOpenedByUser(!isVisible); }}
                     aria-expanded={isVisible}
                     aria-controls={panelId}
-                    className="flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
+                    // Collapsed, the last header is the card's bottom edge: round it like the card, or the card
+                    // clips the corners of its focus ring.
+                    className={classNames('flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0', {
+                        '[:last-child>h3>&]:rounded-b-[11px]': !isVisible,
+                    })}
                 >
                     <ChevronRightIcon className={classNames('size-3.5 shrink-0 text-gray-400 transition-transform duration-200 group-hover:text-gray-600 dark:group-hover:text-gray-300', {
                         'rotate-90': isVisible,
@@ -70,15 +75,19 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     <Highlight text={subcategory.description} query={search.text} />
                 </p>
                 <InfoTable table={subcategory.table} query={search.text} rowHighlights={rowHighlights} />
-                <a
-                    href={subcategory.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 mt-2.5 text-xs font-medium rounded text-primary-700 hover:text-primary-900 hover:underline dark:text-primary-300 dark:hover:text-primary-200"
-                >
-                    Snowplow docs
-                    <ExternalLinkIcon className="size-3" />
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mt-2.5">
+                    <a
+                        href={subcategory.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium rounded text-primary-700 hover:text-primary-900 hover:underline dark:text-primary-300 dark:hover:text-primary-200"
+                    >
+                        Snowplow docs
+                        <ExternalLinkIcon className="size-3" />
+                    </a>
+                    {/* Inside the panel, so it only shows on an open parameter; on the right, apart from the docs link. */}
+                    <CopyLinkButton parameter={subcategory.parameter} />
+                </div>
             </div>
         </div>
     );

@@ -91,4 +91,22 @@ describe('Category component', () => {
         expect(screen.getByText('When the event happened')).toBeVisible();
         expect(screen.getByText('Device', { selector: 'mark' })).toBeInTheDocument();
     });
+
+    test('offers "Copy link" only once a parameter is open', () => {
+        render(<Category category={{
+            title: 'Test Category',
+            link: 'https://example.com',
+            content: [{
+                title: 'Tracker namespace',
+                parameter: 'tna',
+                link: 'https://example.com/tna',
+                description: 'The tracker namespace',
+                table: [['column_name:', 'name_tracker']],
+            }],
+        }} />);
+
+        expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText('Tracker namespace'));
+        expect(screen.getByRole('button', { name: 'Copy link' })).toBeVisible();
+    });
 });
