@@ -78,19 +78,52 @@ describe('SearchBar', () => {
     test('Tab after "par" completes to "parameter:"', async () => {
         const { user, input } = setup();
         await user.type(input, 'par');
-        expect(panel()).toBeInTheDocument();
+        expect(screen.getByRole('listbox', { name: 'Search operators' })).toBeInTheDocument();
         await user.tab();
         expect(input.value).toBe('parameter:');
         expect(input).toHaveFocus();
     });
 
-    test('Escape with text clears it and closes the tips at once', async () => {
+    test('the start of an operator suggests only that operator, and a tap completes it', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'param');
+        expect(panel()).not.toBeInTheDocument();
+        const options = screen.getAllByRole('option');
+        expect(options.map(option => option.querySelector('code')!.textContent)).toEqual(['parameter:']);
+        expect(options[0].querySelector('mark')).toHaveTextContent('param');
+        fireEvent.touchStart(options[0], { touches: [{ clientX: 10, clientY: 10 }] });
+        expect(fireEvent.touchEnd(options[0])).toBe(false);
+        expect(input.value).toBe('parameter:');
+        expect(picks[picks.length - 1]).toEqual(['parameter:', false]);
+        // The parameter names are suggested next.
+        expect(screen.getByRole('listbox', { name: 'Matching parameters' })).toBeInTheDocument();
+    });
+
+    test('"column" suggests "column:", and pressing it completes it', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'column');
+        const options = screen.getAllByRole('option');
+        expect(options.map(option => option.querySelector('code')!.textContent)).toEqual(['column:']);
+        await user.pointer({ keys: '[MouseLeft>]', target: options[0] });
+        expect(input.value).toBe('column:');
+        expect(input).toHaveFocus();
+        expect(screen.getByRole('listbox', { name: 'Matching columns' })).toBeInTheDocument();
+    });
+
+    test('the empty field still offers both operators', async () => {
+        const { user, input } = setup();
+        await user.click(input);
+        expect(panel()).toBeInTheDocument();
+        expect(screen.getAllByRole('option').map(option => option.querySelector('code')!.textContent)).toEqual(['parameter:url', 'column:page_url']);
+    });
+
+    test('Escape with text clears it and closes the suggestions at once', async () => {
         const { user, input } = setup();
         await user.type(input, 'par');
-        expect(panel()).toBeInTheDocument();
+        expect(screen.getByRole('listbox')).toBeInTheDocument();
         await user.keyboard('{Escape}');
         expect(input.value).toBe('');
-        expect(panel()).not.toBeInTheDocument();
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
         expect(input).toHaveFocus();
     });
 

@@ -25,10 +25,20 @@ const OPTIONS_ID = 'search-tips-options';
 const HELP_ID = 'search-help';
 
 // `operator` is what clicking the row (or Tab, or Arrow keys + Enter) puts into the field.
-const TIPS: { operator?: string; value: string; description: React.ReactNode }[] = [
+// `completes` explains the operator when it is suggested for the start of its name ("param").
+type Tip = { operator?: string; value: string; description: React.ReactNode; completes?: string };
+const TIPS: Tip[] = [
     { value: 'timestamp', description: 'Any word from names, descriptions, columns and examples' },
-    { operator: 'parameter:', value: 'url', description: <>Only the parameter named exactly <code className="font-mono">url</code></> },
-    { operator: 'column:', value: 'page_url', description: 'Only the parameter stored in that column' },
+    {
+        operator: 'parameter:', value: 'url',
+        description: <>Only the parameter named exactly <code className="font-mono">url</code></>,
+        completes: 'Search by exact parameter name, e.g. parameter:url',
+    },
+    {
+        operator: 'column:', value: 'page_url',
+        description: 'Only the parameter stored in that column',
+        completes: 'Search by exact warehouse column, e.g. column:page_url',
+    },
 ];
 const OPERATOR_TIPS = TIPS.filter(tip => tip.operator);
 
@@ -63,9 +73,10 @@ export const operatorFor = (value: string): string | undefined => {
     return OPERATORS.map(operator => `${operator}:`).find(operator => operator.startsWith(typed) && operator !== typed);
 };
 
-// A panel under the field helps with the search. While the field is empty, or the text so far
-// could be the start of an operator, it explains the search and offers the operators. After
-// "parameter:" or "column:" it suggests the names that match what is typed after it.
+// A panel under the field helps with the search. While the field is empty it explains the search
+// and offers the operators. While the text so far is the start of an operator ("param") it
+// suggests only that operator, as an autocomplete. After "parameter:" or "column:" it suggests
+// the names that match what is typed after it.
 // It opens on click, typing or "/", never on focus alone: the field is focused on load and
 // again whenever the window regains focus, and the panel must not pop up over the page then.
 const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
@@ -77,15 +88,15 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
     const completion = operatorFor(value);
     const typedOperator = splitOperator(value);
     const suggestions = typedOperator ? suggestValues(VALUES[typedOperator.operator], typedOperator.value, typedOperator.operator) : [];
+    // Every operator in the tips of the empty field, only the one being typed otherwise (none if none is).
+    const operatorTips = value === '' ? OPERATOR_TIPS : OPERATOR_TIPS.filter(tip => tip.operator === completion);
     const options: Option[] = typedOperator
         ? suggestions.map((suggestion, index) => ({
             id: `search-value-${index}`,
             insert: `${typedOperator.operator}:${suggestion.insert}`,
             done: suggestion.complete,
         }))
-        : value === '' || completion !== undefined
-            ? OPERATOR_TIPS.map(tip => ({ id: `search-tip-${tip.operator!.replace(':', '')}`, insert: tip.operator!, done: false }))
-            : [];
+        : operatorTips.map(tip => ({ id: `search-tip-${tip.operator!.replace(':', '')}`, insert: tip.operator!, done: false }));
     const showHint = hintOpen && options.length > 0;
     const activeOption = showHint ? options[active] : undefined;
 
@@ -193,7 +204,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
         <span className="self-center hidden sm:block"><Key>Tab</Key></span>
     );
 
-    const tipContent = (tip: typeof TIPS[number]) => <>
+    const tipContent = (tip: Tip) => <>
         <code className="w-36 font-mono text-[0.8125rem] shrink-0">
             {tip.operator && <span className="font-semibold text-emerald-700 dark:text-emerald-400">{tip.operator}</span>}
             <span className="text-gray-900 dark:text-gray-100">{tip.value}</span>
@@ -204,6 +215,25 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
     const optionClass = (option: Option) => classNames(
         'flex items-baseline w-full gap-3 px-2.5 py-1.5 text-left rounded-lg cursor-pointer hover:bg-emerald-100/70 dark:hover:bg-emerald-400/10',
         option === activeOption && 'bg-emerald-100/70 dark:bg-emerald-400/10',
+    );
+
+    // The operators on offer, `operatorTips[index]` being `options[index]`.
+    const operatorList = (content: (tip: Tip) => React.ReactNode) => (
+        <div id={OPTIONS_ID} role="listbox" aria-label="Search operators">
+            {operatorTips.map((tip, index) => (
+                <div
+                    key={tip.operator}
+                    id={options[index].id}
+                    role="option"
+                    aria-selected={options[index] === activeOption}
+                    {...pickHandlers(options[index])}
+                    className={optionClass(options[index])}
+                >
+                    {content(tip)}
+                    {tabBadge(options[index])}
+                </div>
+            ))}
+        </div>
     );
 
     const [singular, plural] = typedOperator ? NOUNS[typedOperator.operator] : ['', ''];
@@ -313,6 +343,17 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                                     </div>
                                 ))}
                             </div>
+                        </> : value !== '' ? <>
+                            <p className="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1.5 text-[0.6875rem] font-semibold tracking-wider uppercase text-emerald-700 dark:text-emerald-400">
+                                <SearchIcon className="size-3.5" />
+                                Search operator
+                            </p>
+                            {operatorList(tip => <>
+                                <code className="w-28 font-mono text-[0.8125rem] font-semibold shrink-0 text-emerald-700 dark:text-emerald-400">
+                                    <Highlight text={tip.operator!} query={value} />
+                                </code>
+                                <span className="flex-1 text-gray-600 dark:text-gray-400">{tip.completes}</span>
+                            </>)}
                         </> : <>
                             <p className="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1.5 text-[0.6875rem] font-semibold tracking-wider uppercase text-emerald-700 dark:text-emerald-400">
                                 <LightBulbIcon className="size-3.5" />
@@ -321,21 +362,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                             {TIPS.filter(tip => !tip.operator).map(tip => (
                                 <div key={tip.value} className="flex items-baseline gap-3 px-2.5 py-1.5">{tipContent(tip)}</div>
                             ))}
-                            <div id={OPTIONS_ID} role="listbox" aria-label="Search operators">
-                                {OPERATOR_TIPS.map((tip, index) => (
-                                    <div
-                                        key={tip.operator}
-                                        id={options[index].id}
-                                        role="option"
-                                        aria-selected={options[index] === activeOption}
-                                        {...pickHandlers(options[index])}
-                                        className={optionClass(options[index])}
-                                    >
-                                        {tipContent(tip)}
-                                        {tabBadge(options[index])}
-                                    </div>
-                                ))}
-                            </div>
+                            {operatorList(tipContent)}
                         </>}
                     </div>
                     <p className="hidden sm:flex items-center gap-1.5 py-1.5 pl-[1.375rem] pr-3 text-xs text-gray-500 border-t bg-emerald-50/60 border-emerald-100 dark:bg-emerald-500/[0.04] dark:border-emerald-500/15 dark:text-gray-500">
