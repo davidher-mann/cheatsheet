@@ -7,12 +7,14 @@ import cheatsheetData from '../modules/cheatsheet.json';
 import docsCheck from '../modules/docs-check.json';
 import { OPERATORS, filterCheatsheet, isActiveSearch, parseQuery } from '../utils/filterCheatsheet';
 import { formatCheckDate } from '../utils/formatCheckDate';
+import { looksLikeRequest } from '../utils/decode/decode';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
 import Header from '../components/header';
 import Categories from '../components/categories';
 import Footer from '../components/footer';
 import { CollapseIcon, ExpandIcon, InfoIcon } from '../components/icons';
+import { DecodeLocationState } from './decode';
 
 const json = cheatsheetData as Category[];
 
@@ -24,7 +26,9 @@ const TOTAL_PARAMETERS = countParameters(json);
 const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-200/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
 // The search lives in the URL as ?q=, so a search can be shared as a link and the page can be added
-// to a browser as a search engine (public/opensearch.xml).
+// to a browser as a search engine (public/opensearch.xml). A pasted tracker request never does:
+// the page loads Google Tag Manager, so the URL can reach analytics, and a payload carries user IDs,
+// session IDs and page URLs. It stays in the field, and the page offers to decode it instead.
 const readSearchParam = (search: string) => (new URLSearchParams(search).get('q') ?? '').trim();
 
 // URLSearchParams would write "column:page_url" as "column%3Apage_url"; a colon is valid in a query
@@ -41,9 +45,10 @@ const Home = () => {
     const location = useLocation();
     const history = useHistory();
     // A search from the URL is a finished search: filter at once, without the typing pause.
+    // A request found there (an old link) moves into the field, and out of the URL (effect below).
     const [initialQuery] = useState(() => readSearchParam(location.search));
     const [input, setInput] = useState(initialQuery);
-    const [query, setQuery] = useState(initialQuery);
+    const [query, setQuery] = useState(() => looksLikeRequest(initialQuery) ? '' : initialQuery);
     const [searchPanelOpen, setSearchPanelOpen] = useState(false);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
@@ -55,6 +60,11 @@ const Home = () => {
     // "No parameters match".
     useEffect(() => {
         const text = input.trim();
+        // A request is no search: nothing to filter, and nothing to write to the URL.
+        if (looksLikeRequest(text)) {
+            setQuery('');
+            return;
+        }
         const typed = text.toLowerCase();
         const isOperator = text.length > 0 && (parseQuery(text).text === ''
             || OPERATORS.some(operator => `${operator}:`.startsWith(typed)));
@@ -82,8 +92,13 @@ const Home = () => {
         const fromUrl = readSearchParam(location.search);
         if (fromUrl === queryRef.current) return;
         setInput(fromUrl);
+        if (looksLikeRequest(fromUrl)) {
+            setQuery('');
+            history.replace({ ...history.location, search: withSearchParam(history.location.search, '') });
+            return;
+        }
         setQuery(fromUrl);
-    }, [location.search]);
+    }, [location.search, history]);
 
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);
@@ -93,6 +108,13 @@ const Home = () => {
     // "No parameters match" would only report a half-typed name: hold it back until the panel closes.
     const awaitingPick = searchPanelOpen && searching && matches === 0;
     const clearSearch = () => setInput('');
+    const request = looksLikeRequest(input);
+    // Router state, not the URL: see readSearchParam.
+    const openDecoder = () => {
+        const state: DecodeLocationState = { input: input.trim() };
+        clearSearch();
+        history.push('/decode', state);
+    };
     // A value picked from the suggestions is a finished search: show its result at once.
     const search = (text: string, immediate = false) => {
         setInput(text);
@@ -134,6 +156,22 @@ const Home = () => {
                     </div>
                 </div>
 
+                {request ? (
+                    <div className="flex flex-col items-center px-4 py-16 text-center" aria-live="polite">
+                        <p className="font-medium text-gray-900 dark:text-gray-100">This looks like a tracker request.</p>
+                        <p className="max-w-md mt-1 text-sm text-gray-500 dark:text-gray-400">
+                            The decoder shows every field with its title, warehouse column and decoded value. It runs in your browser and keeps the request out of the address bar.
+                        </p>
+                        <button
+                            type="button"
+                            onClick={openDecoder}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 mt-5 text-sm font-semibold text-white rounded-lg shadow-sm bg-primary hover:bg-primary-800"
+                        >
+                            Decode this request
+                            <span aria-hidden="true">→</span>
+                        </button>
+                    </div>
+                ) : <>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <p className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
                         {awaitingPick
@@ -155,6 +193,7 @@ const Home = () => {
                 </div>
 
                 {!awaitingPick && <Categories cheatsheet={cheatsheet} query={query} onClearSearch={clearSearch} />}
+                </>}
             </main>
 
             <Footer />
