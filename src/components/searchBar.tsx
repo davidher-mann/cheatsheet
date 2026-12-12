@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import classNames from 'classnames';
 import { LightBulbIcon, SearchIcon, XIcon } from './icons';
 import Highlight from './highlight';
-import { OPERATORS, Operator, Suggestion, operatorValues, splitOperator, suggestValues } from '../utils/filterCheatsheet';
+import { OPERATORS, Operator, Suggestion, filterCheatsheet, operatorValues, splitOperator, suggestValues } from '../utils/filterCheatsheet';
 import Category from '../modules/models/category';
 import cheatsheet from '../modules/cheatsheet.json';
 
@@ -50,6 +50,10 @@ const VALUES: Record<Operator, Suggestion[]> = {
 const PARAMETERS = new Set(VALUES.parameter.map(suggestion => suggestion.value.toLowerCase()));
 const NOUNS: Record<Operator, [string, string]> = { parameter: ['parameter', 'parameters'], column: ['column', 'columns'] };
 
+// How many parameters the text finds as a plain search.
+const countTextMatches = (text: string) => filterCheatsheet(json, text)
+    .reduce((sum, category) => sum + category.content.filter(subcategory => subcategory.table.length > 0).length, 0);
+
 // A row of the panel that can be picked: `insert` replaces the whole search, and `done` says the
 // search is then complete (the panel closes) rather than waiting for more typing.
 type Option = { id: string; insert: string; done: boolean };
@@ -75,7 +79,8 @@ export const operatorFor = (value: string): string | undefined => {
 
 // A panel under the field helps with the search. While the field is empty it explains the search
 // and offers the operators. While the text so far is the start of an operator ("param") it
-// suggests only that operator, as an autocomplete. After "parameter:" or "column:" it suggests
+// suggests that operator, as an autocomplete, and offers to keep the text as a plain search if it
+// finds anything. After "parameter:" or "column:" it suggests
 // the names that match what is typed after it.
 // It opens on click, typing or "/", never on focus alone: the field is focused on load and
 // again whenever the window regains focus, and the panel must not pop up over the page then.
@@ -90,13 +95,19 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
     const suggestions = typedOperator ? suggestValues(VALUES[typedOperator.operator], typedOperator.value, typedOperator.operator) : [];
     // Every operator in the tips of the empty field, only the one being typed otherwise (none if none is).
     const operatorTips = value === '' ? OPERATOR_TIPS : OPERATOR_TIPS.filter(tip => tip.operator === completion);
+    // While an operator is being typed, the text may just as well be meant as a plain search.
+    const textMatches = completion ? countTextMatches(value) : 0;
+    const textOption: Option | undefined = textMatches > 0 ? { id: 'search-all-text', insert: value, done: true } : undefined;
     const options: Option[] = typedOperator
         ? suggestions.map((suggestion, index) => ({
             id: `search-value-${index}`,
             insert: `${typedOperator.operator}:${suggestion.insert}`,
             done: suggestion.complete,
         }))
-        : operatorTips.map(tip => ({ id: `search-tip-${tip.operator!.replace(':', '')}`, insert: tip.operator!, done: false }));
+        : [
+            ...operatorTips.map(tip => ({ id: `search-tip-${tip.operator!.replace(':', '')}`, insert: tip.operator!, done: false })),
+            ...(textOption ? [textOption] : []),
+        ];
     const showHint = hintOpen && options.length > 0;
     const activeOption = showHint ? options[active] : undefined;
 
@@ -212,9 +223,9 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
         <span className="flex-1 text-gray-600 dark:text-gray-400">{tip.description}</span>
     </>;
 
-    const optionClass = (option: Option) => classNames(
+    const optionClass = (id: string) => classNames(
         'flex items-baseline w-full gap-3 px-2.5 py-1.5 text-left rounded-lg cursor-pointer hover:bg-emerald-100/70 dark:hover:bg-emerald-400/10',
-        option === activeOption && 'bg-emerald-100/70 dark:bg-emerald-400/10',
+        id === activeOption?.id && 'bg-emerald-100/70 dark:bg-emerald-400/10',
     );
 
     // The operators on offer, `operatorTips[index]` being `options[index]`.
@@ -227,12 +238,26 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                     role="option"
                     aria-selected={options[index] === activeOption}
                     {...pickHandlers(options[index])}
-                    className={optionClass(options[index])}
+                    className={optionClass(options[index].id)}
                 >
                     {content(tip)}
                     {tabBadge(options[index])}
                 </div>
             ))}
+            {textOption && (
+                <div
+                    id={textOption.id}
+                    role="option"
+                    aria-selected={activeOption?.id === textOption.id}
+                    {...pickHandlers(textOption)}
+                    className={optionClass(textOption.id)}
+                >
+                    <code className="w-28 font-mono text-[0.8125rem] text-gray-900 break-all shrink-0 dark:text-gray-100">{value}</code>
+                    <span className="flex-1 text-gray-600 dark:text-gray-400">
+                        Search all text · {textMatches} {textMatches === 1 ? 'parameter' : 'parameters'}
+                    </span>
+                </div>
+            )}
         </div>
     );
 
@@ -289,6 +314,10 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                     } else if (event.key === 'Enter' && activeOption) {
                         event.preventDefault();
                         pick(activeOption);
+                    } else if (event.key === 'Enter' && showHint && textOption) {
+                        // Enter with no row highlighted means "search for what I typed".
+                        event.preventDefault();
+                        pick(textOption);
                     }
                 }}
                 className="w-full h-10 text-sm text-gray-900 placeholder-gray-400 bg-gray-100 border-transparent rounded-lg pl-9 pr-10 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500 dark:border-gray-800 focus:bg-white dark:focus:bg-gray-950 focus:border-primary-700 dark:focus:border-primary-400 focus:ring-2 focus:ring-primary-500/20 focus-visible:ring-offset-0"
@@ -332,7 +361,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                                         role="option"
                                         aria-selected={options[index] === activeOption}
                                         {...pickHandlers(options[index])}
-                                        className={optionClass(options[index])}
+                                        className={optionClass(options[index].id)}
                                     >
                                         <code className={classNames('font-mono text-[0.8125rem] text-gray-900 break-all shrink-0 dark:text-gray-100',
                                             typedOperator.operator === 'parameter' ? 'w-28' : 'w-40 sm:w-64')}>
@@ -368,6 +397,8 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                     <p className="hidden sm:flex items-center gap-1.5 py-1.5 pl-[1.375rem] pr-3 text-xs text-gray-500 border-t bg-emerald-50/60 border-emerald-100 dark:bg-emerald-500/[0.04] dark:border-emerald-500/15 dark:text-gray-500">
                         {typedOperator
                             ? <>Click or <Key>↓</Key> to pick a {singular} · <Key>Tab</Key> completes · <Key>Esc</Key> closes</>
+                            : textOption
+                            ? <><Key>Tab</Key> completes the operator · <Key>Enter</Key> searches all text</>
                             : <>Click or <Key>↓</Key> to pick an operator · <Key>Tab</Key> completes · <Key>Esc</Key> closes</>}
                     </p>
                 </div>

@@ -84,12 +84,13 @@ describe('SearchBar', () => {
         expect(input).toHaveFocus();
     });
 
-    test('the start of an operator suggests only that operator, and a tap completes it', async () => {
+    test('the start of an operator suggests it next to a plain text search, and a tap completes it', async () => {
         const { user, input } = setup();
         await user.type(input, 'param');
         expect(panel()).not.toBeInTheDocument();
         const options = screen.getAllByRole('option');
-        expect(options.map(option => option.querySelector('code')!.textContent)).toEqual(['parameter:']);
+        expect(options.map(option => option.querySelector('code')!.textContent)).toEqual(['parameter:', 'param']);
+        expect(options[1]).toHaveTextContent('Search all text · 1 parameter');
         expect(options[0].querySelector('mark')).toHaveTextContent('param');
         fireEvent.touchStart(options[0], { touches: [{ clientX: 10, clientY: 10 }] });
         expect(fireEvent.touchEnd(options[0])).toBe(false);
@@ -108,6 +109,27 @@ describe('SearchBar', () => {
         expect(input.value).toBe('column:');
         expect(input).toHaveFocus();
         expect(screen.getByRole('listbox', { name: 'Matching columns' })).toBeInTheDocument();
+    });
+
+    test('Enter with no row highlighted keeps the text as a plain search and closes the panel', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'param');
+        await user.keyboard('{Enter}');
+        expect(input.value).toBe('param');
+        expect(picks[picks.length - 1]).toEqual(['param', true]);
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    test('the plain text row can be picked with the arrow keys', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'col');
+        await user.keyboard('{ArrowDown}{ArrowDown}');
+        const [, text] = screen.getAllByRole('option');
+        expect(input).toHaveAttribute('aria-activedescendant', text.id);
+        expect(text).toHaveAttribute('aria-selected', 'true');
+        await user.keyboard('{Enter}');
+        expect(input.value).toBe('col');
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     });
 
     test('the empty field still offers both operators', async () => {
