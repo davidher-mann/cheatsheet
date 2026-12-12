@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route } from 'react-router-dom';
 import Home from './home';
 
 // use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
@@ -88,5 +88,90 @@ describe('Home search debounce', () => {
         search('parameter:zzz');
         act(() => { jest.advanceTimersByTime(300); });
         expect(screen.getByText(/No parameters match/)).toBeInTheDocument();
+    });
+});
+
+describe('Home search in the URL', () => {
+    let url = '';
+    let action = '';
+    let push: (path: string) => void = () => {};
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as any;
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    const open = (entry: string) => render(
+        <MemoryRouter initialEntries={[entry]}>
+            <Home />
+            <Route render={({ location, history }) => {
+                url = location.pathname + location.search + location.hash;
+                action = history.action;
+                push = history.push;
+                return null;
+            }} />
+        </MemoryRouter>
+    );
+    const field = () => screen.getByRole('combobox', { name: 'Search parameters' }) as HTMLInputElement;
+
+    test('?q= fills the search and filters at once, even for short text', () => {
+        open('/?q=dtm');
+        expect(field().value).toBe('dtm');
+        expect(status()).toMatch(/parameters match “dtm”/);
+    });
+
+    test('?q= takes operator searches', () => {
+        open('/?q=parameter%3Adtm');
+        expect(status()).toMatch(/1 of \d+ parameters match “parameter:dtm”/);
+    });
+
+    test('an empty ?q= is the overview', () => {
+        open('/?q=');
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+    });
+
+    test('a blank ?q= is the overview too', () => {
+        open('/?q=%20%20');
+        expect(field().value).toBe('');
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+    });
+
+    test('the URL is replaced, not pushed, and other parameters and the hash are kept', () => {
+        open('/?ref=x#top');
+        fireEvent.change(field(), { target: { value: 'timestamp' } });
+        expect(url).toBe('/?ref=x&q=timestamp#top');
+        expect(action).toBe('REPLACE');
+        fireEvent.change(field(), { target: { value: '' } });
+        expect(url).toBe('/?ref=x#top');
+    });
+
+    test('a URL change from elsewhere (the header logo, Back) sets the search', () => {
+        open('/?q=timestamp');
+        act(() => { push('/'); });
+        expect(field().value).toBe('');
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+        act(() => { push('/?q=dtm'); });
+        expect(field().value).toBe('dtm');
+        expect(status()).toMatch(/parameters match “dtm”/);
+    });
+
+    test('a search is written to the URL, with a readable colon', () => {
+        open('/');
+        fireEvent.change(field(), { target: { value: 'column:page_url' } });
+        // The URL follows the search, not each keystroke: it waits for the typing pause too.
+        expect(url).toBe('/');
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(url).toBe('/?q=column:page_url');
+    });
+
+    test('clearing the search removes ?q=', () => {
+        open('/?q=timestamp');
+        expect(url).toBe('/?q=timestamp');
+        fireEvent.change(field(), { target: { value: '' } });
+        expect(url).toBe('/');
     });
 });

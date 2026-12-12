@@ -10,3 +10,7 @@
 /llms-full.txt
   Access-Control-Allow-Origin: *
   Content-Type: text/plain; charset=utf-8
+
+# Lets browsers add the page as a search engine.
+/opensearch.xml
+  Content-Type: application/opensearchdescription+xml; charset=utf-8

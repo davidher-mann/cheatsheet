@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useHistory, useLocation } from 'react-router-dom';
 import { dispatch } from 'use-bus';
 
 import Category from '../modules/models/category';
@@ -22,9 +23,27 @@ const TOTAL_PARAMETERS = countParameters(json);
 
 const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-200/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
+// The search lives in the URL as ?q=, so a search can be shared as a link and the page can be added
+// to a browser as a search engine (public/opensearch.xml).
+const readSearchParam = (search: string) => (new URLSearchParams(search).get('q') ?? '').trim();
+
+// URLSearchParams would write "column:page_url" as "column%3Apage_url"; a colon is valid in a query
+// string, so keep it readable.
+const withSearchParam = (search: string, query: string) => {
+    const params = new URLSearchParams(search);
+    if (query) params.set('q', query);
+    else params.delete('q');
+    const encoded = params.toString().replace(/%3A/gi, ':');
+    return encoded ? `?${encoded}` : '';
+};
+
 const Home = () => {
-    const [input, setInput] = useState('');
-    const [query, setQuery] = useState('');
+    const location = useLocation();
+    const history = useHistory();
+    // A search from the URL is a finished search: filter at once, without the typing pause.
+    const [initialQuery] = useState(() => readSearchParam(location.search));
+    const [input, setInput] = useState(initialQuery);
+    const [query, setQuery] = useState(initialQuery);
     const [searchPanelOpen, setSearchPanelOpen] = useState(false);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
@@ -46,6 +65,25 @@ const Home = () => {
         const timer = window.setTimeout(() => setQuery(text), 300);
         return () => window.clearTimeout(timer);
     }, [input]);
+
+    // Follow the search in the URL. Replace, don't push: every typing pause would otherwise become
+    // a Back button step.
+    useEffect(() => {
+        if (readSearchParam(history.location.search) === query) return;
+        history.replace({ ...history.location, search: withSearchParam(history.location.search, query) });
+    }, [query, history]);
+
+    // And the other way: a URL change this page didn't make (the header logo links to "/", Back and
+    // Forward) sets the search. The ref keeps this from running on query changes, which would undo
+    // a new query before the effect above has written it to the URL.
+    const queryRef = useRef(query);
+    queryRef.current = query;
+    useEffect(() => {
+        const fromUrl = readSearchParam(location.search);
+        if (fromUrl === queryRef.current) return;
+        setInput(fromUrl);
+        setQuery(fromUrl);
+    }, [location.search]);
 
     const cheatsheet = useMemo(() => filterCheatsheet(json, query), [query]);
     const matches = useMemo(() => countParameters(cheatsheet), [cheatsheet]);

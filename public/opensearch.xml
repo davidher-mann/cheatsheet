@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lets browsers add the cheat sheet as a search engine (linked from index.html).
+     Browsers need absolute URLs: keep the domain in sync with the og:image tags in index.html. -->
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/" xmlns:moz="http://www.mozilla.org/2006/browser/search/">
+  <ShortName>Snowplow tracker</ShortName>
+  <Description>Search the Tracker Protocol cheat sheet for Snowplow (unofficial community project)</Description>
+  <InputEncoding>UTF-8</InputEncoding>
+  <Url type="text/html" method="get" template="https://snowplow-cheatsheet.david-hermann-718.workers.dev/?q={searchTerms}" />
+  <Url type="application/opensearchdescription+xml" rel="self" template="https://snowplow-cheatsheet.david-hermann-718.workers.dev/opensearch.xml" />
+  <moz:SearchForm>https://snowplow-cheatsheet.david-hermann-718.workers.dev/</moz:SearchForm>
+</OpenSearchDescription>
