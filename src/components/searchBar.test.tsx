@@ -78,7 +78,7 @@ describe('SearchBar', () => {
     test('Tab after "par" completes to "parameter:"', async () => {
         const { user, input } = setup();
         await user.type(input, 'par');
-        expect(screen.getByRole('listbox', { name: 'Search operators' })).toBeInTheDocument();
+        expect(screen.getByRole('listbox', { name: 'Search options' })).toBeInTheDocument();
         await user.tab();
         expect(input.value).toBe('parameter:');
         expect(input).toHaveFocus();
@@ -130,6 +130,45 @@ describe('SearchBar', () => {
         await user.keyboard('{Enter}');
         expect(input.value).toBe('col');
         expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    test('Enter completes the operator when the text itself finds nothing', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'column');
+        expect(screen.getByRole('listbox', { name: 'Search operators' })).toBeInTheDocument();
+        await user.keyboard('{Enter}');
+        expect(input.value).toBe('column:');
+        expect(screen.getByRole('listbox', { name: 'Matching columns' })).toBeInTheDocument();
+    });
+
+    test('pressing or tapping the plain text row searches for the text', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'par');
+        expect(screen.getAllByRole('option')[1]).toHaveTextContent('Search all text · 7 parameters');
+        await user.pointer({ keys: '[MouseLeft>]', target: screen.getAllByRole('option')[1] });
+        expect(picks[picks.length - 1]).toEqual(['par', true]);
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+        await user.clear(input);
+        await user.type(input, 'col');
+        const [, text] = screen.getAllByRole('option');
+        fireEvent.touchStart(text, { touches: [{ clientX: 10, clientY: 10 }] });
+        fireEvent.touchEnd(text);
+        expect(picks[picks.length - 1]).toEqual(['col', true]);
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    test('the Tab badge and footer follow the highlighted row', async () => {
+        const { user, input } = setup();
+        await user.type(input, 'par');
+        await user.keyboard('{ArrowDown}{ArrowDown}');
+        const [operator, text] = screen.getAllByRole('option');
+        expect(text).toHaveTextContent('Tab');
+        expect(operator).not.toHaveTextContent('Tab');
+        expect(screen.getByText(/searches all text/)).toHaveTextContent('Tab or Enter searches all text');
+        await user.tab();
+        expect(input.value).toBe('par');
+        expect(input).toHaveFocus();
     });
 
     test('the empty field still offers both operators', async () => {

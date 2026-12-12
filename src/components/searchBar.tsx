@@ -80,7 +80,7 @@ export const operatorFor = (value: string): string | undefined => {
 // A panel under the field helps with the search. While the field is empty it explains the search
 // and offers the operators. While the text so far is the start of an operator ("param") it
 // suggests that operator, as an autocomplete, and offers to keep the text as a plain search if it
-// finds anything. After "parameter:" or "column:" it suggests
+// finds anything; if it finds nothing, Enter completes the operator. After "parameter:" or "column:" it suggests
 // the names that match what is typed after it.
 // It opens on click, typing or "/", never on focus alone: the field is focused on load and
 // again whenever the window regains focus, and the panel must not pop up over the page then.
@@ -230,7 +230,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
 
     // The operators on offer, `operatorTips[index]` being `options[index]`.
     const operatorList = (content: (tip: Tip) => React.ReactNode) => (
-        <div id={OPTIONS_ID} role="listbox" aria-label="Search operators">
+        <div id={OPTIONS_ID} role="listbox" aria-label={textOption ? 'Search options' : 'Search operators'}>
             {operatorTips.map((tip, index) => (
                 <div
                     key={tip.operator}
@@ -256,6 +256,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                     <span className="flex-1 text-gray-600 dark:text-gray-400">
                         Search all text · {textMatches} {textMatches === 1 ? 'parameter' : 'parameters'}
                     </span>
+                    {tabBadge(textOption)}
                 </div>
             )}
         </div>
@@ -314,10 +315,11 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                     } else if (event.key === 'Enter' && activeOption) {
                         event.preventDefault();
                         pick(activeOption);
-                    } else if (event.key === 'Enter' && showHint && textOption) {
-                        // Enter with no row highlighted means "search for what I typed".
+                    } else if (event.key === 'Enter' && showHint && completion) {
+                        // Enter with no row highlighted means "search for what I typed",
+                        // or completes the operator when the text itself finds nothing.
                         event.preventDefault();
-                        pick(textOption);
+                        pick(textOption ?? options[0]);
                     }
                 }}
                 className="w-full h-10 text-sm text-gray-900 placeholder-gray-400 bg-gray-100 border-transparent rounded-lg pl-9 pr-10 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500 dark:border-gray-800 focus:bg-white dark:focus:bg-gray-950 focus:border-primary-700 dark:focus:border-primary-400 focus:ring-2 focus:ring-primary-500/20 focus-visible:ring-offset-0"
@@ -375,7 +377,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                         </> : value !== '' ? <>
                             <p className="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1.5 text-[0.6875rem] font-semibold tracking-wider uppercase text-emerald-700 dark:text-emerald-400">
                                 <SearchIcon className="size-3.5" />
-                                Search operator
+                                {textOption ? 'Search operator or all text' : 'Search operator'}
                             </p>
                             {operatorList(tip => <>
                                 <code className="w-28 font-mono text-[0.8125rem] font-semibold shrink-0 text-emerald-700 dark:text-emerald-400">
@@ -398,7 +400,13 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
                         {typedOperator
                             ? <>Click or <Key>↓</Key> to pick a {singular} · <Key>Tab</Key> completes · <Key>Esc</Key> closes</>
                             : textOption
-                            ? <><Key>Tab</Key> completes the operator · <Key>Enter</Key> searches all text</>
+                            ? activeOption?.id === textOption.id
+                                ? <><Key>Tab</Key> or <Key>Enter</Key> searches all text</>
+                                : activeOption
+                                    ? <><Key>Tab</Key> or <Key>Enter</Key> completes the operator</>
+                                    : <><Key>Tab</Key> completes the operator · <Key>Enter</Key> searches all text</>
+                            : completion
+                            ? <><Key>Tab</Key> or <Key>Enter</Key> completes the operator · <Key>Esc</Key> closes</>
                             : <>Click or <Key>↓</Key> to pick an operator · <Key>Tab</Key> completes · <Key>Esc</Key> closes</>}
                     </p>
                 </div>
