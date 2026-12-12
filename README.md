@@ -33,3 +33,6 @@ yarn build
 - `/cheatsheet.json`: the data the page is built from
 
 `public/_headers` lets any site fetch them (CORS).
+
+### Link preview image
+`public/og-image.png` is the image shown when the site's URL is shared (`og:image` and `twitter:image` in `public/index.html`). It is a screenshot of `public/og-image.html`, taken with a 1200 × 630 viewport. After changing that page, take the screenshot again.
