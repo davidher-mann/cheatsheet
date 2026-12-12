@@ -48,7 +48,11 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                     onClick={() => { setIsVisible(!isVisible); setOpenedByUser(!isVisible); }}
                     aria-expanded={isVisible}
                     aria-controls={panelId}
-                    className="flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0"
+                    // Collapsed, the last header is the card's bottom edge: round it like the card, or the card
+                    // clips the corners of its focus ring.
+                    className={classNames('flex items-center w-full gap-2 px-4 py-2 text-left transition-colors group hover:bg-gray-50 dark:hover:bg-gray-800/50 focus-visible:ring-inset focus-visible:ring-offset-0', {
+                        '[:last-child>h3>&]:rounded-b-[11px]': !isVisible,
+                    })}
                 >
                     <ChevronRightIcon className={classNames('size-3.5 shrink-0 text-gray-400 transition-transform duration-200 group-hover:text-gray-600 dark:group-hover:text-gray-300', {
                         'rotate-90': isVisible,
