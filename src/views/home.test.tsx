@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route } from 'react-router-dom';
 import Home from './home';
 
 // use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
@@ -88,5 +88,56 @@ describe('Home search debounce', () => {
         search('parameter:zzz');
         act(() => { jest.advanceTimersByTime(300); });
         expect(screen.getByText(/No parameters match/)).toBeInTheDocument();
+    });
+});
+
+describe('Home search in the URL', () => {
+    let url = '';
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as any;
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    const open = (entry: string) => render(
+        <MemoryRouter initialEntries={[entry]}>
+            <Home />
+            <Route render={({ location }) => { url = location.pathname + location.search; return null; }} />
+        </MemoryRouter>
+    );
+    const field = () => screen.getByRole('combobox', { name: 'Search parameters' }) as HTMLInputElement;
+
+    test('?q= fills the search and filters at once, even for short text', () => {
+        open('/?q=dtm');
+        expect(field().value).toBe('dtm');
+        expect(status()).toMatch(/parameters match “dtm”/);
+    });
+
+    test('?q= takes operator searches', () => {
+        open('/?q=parameter%3Adtm');
+        expect(status()).toMatch(/1 of \d+ parameters match “parameter:dtm”/);
+    });
+
+    test('an empty ?q= is the overview', () => {
+        open('/?q=');
+        expect(status()).toMatch(/^\d+ parameters in \d+ categories/);
+    });
+
+    test('a search is written to the URL, with a readable colon', () => {
+        open('/');
+        fireEvent.change(field(), { target: { value: 'column:page_url' } });
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(url).toBe('/?q=column:page_url');
+    });
+
+    test('clearing the search removes ?q=', () => {
+        open('/?q=timestamp');
+        expect(url).toBe('/?q=timestamp');
+        fireEvent.change(field(), { target: { value: '' } });
+        expect(url).toBe('/');
     });
 });

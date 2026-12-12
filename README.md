@@ -5,6 +5,7 @@ A non-official, searchable cheat sheet of the [Snowplow Tracker Protocol](https:
 <img src="src/images/cheatsheet.png" alt="Screenshot of the Snowplow Tracker Protocol cheat sheet">
 
 - Search parameters, column names, examples and descriptions; matches are highlighted and opened.
+- The search is kept in the URL (`/?q=tr_tt`, `/?q=column:page_url`), so a search can be shared as a link. The page can be added to the browser as a search engine: Firefox offers it from the address bar (`public/opensearch.xml`); in Chrome add it under Settings → Search engine → Site search with the URL `…/?q=%s`.
 - Click any value to copy it. Press <kbd>/</kbd> to jump to the search, <kbd>Esc</kbd> to clear it.
 - Light and dark mode.
 
