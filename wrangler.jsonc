@@ -1,5 +1,7 @@
 {
   "name": "snowplow-cheatsheet",
+  // The personal account; the login also reaches others, and deploy would otherwise ask which.
+  "account_id": "718b76b5d127bd37c38d1c734b16f1f0",
   "compatibility_date": "2026-12-11",
   "assets": {
     "directory": "./build",

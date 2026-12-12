@@ -26,6 +26,12 @@ yarn start
 yarn build
 ```
 
+### Deploy to Cloudflare
+```
+yarn deploy
+```
+Builds the page and uploads `build/` to the `snowplow-cheatsheet` Worker (`wrangler.jsonc`), with the project's own Wrangler. The first time, log in with `npx wrangler login`.
+
 ### For AI agents and scripts
 `yarn build` also writes machine-readable copies of the cheat sheet (see `scripts/build-llms.js`):
 
