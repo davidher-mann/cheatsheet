@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { ReactComponent as Logo } from '../images/logo.svg';
 import SearchBar from './searchBar';
 import { ExternalLinkIcon, GitHubIcon, MoonIcon, SunIcon } from './icons';
@@ -46,7 +46,17 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, them
                 <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} onPanelOpenChange={onSearchPanelOpenChange} />
             </div>
 
-            <nav className="flex items-center gap-1 justify-self-end" aria-label="External links">
+            <nav className="flex items-center gap-1 justify-self-end" aria-label="Links">
+                {/* NavLink marks itself aria-current="page" on /decode. */}
+                <NavLink
+                    to="/decode"
+                    exact
+                    title="Decode a tracker request"
+                    className="inline-flex items-center h-9 px-3 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
+                    activeClassName="!text-gray-900 bg-gray-100 dark:!text-white dark:bg-gray-800"
+                >
+                    Decode
+                </NavLink>
                 <a
                     href="https://docs.snowplow.io/docs/fundamentals/canonical-event/"
                     target="_blank"
