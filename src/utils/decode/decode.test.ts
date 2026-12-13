@@ -1,4 +1,4 @@
-import { base64ToBytes, columnsForSchema, decodeBase64Json, decodePayload, DecodedEvent, looksLikeRequest } from './decode';
+import { base64ToBytes, columnsForSchema, decodeBase64Json, decodePayload, DecodedEvent, looksLikeRequest, utf8Decode } from './decode';
 
 // cx as the JavaScript tracker v4 sends it on GET: URL-safe Base64 without padding
 // (the cheat sheet's own example value, the client_side_bot_detection entity).
@@ -98,6 +98,15 @@ describe('decodePayload: GET request', () => {
         const query = GET_REQUEST.slice(GET_REQUEST.indexOf('?') + 1);
         expect(decodePayload(query).events[0]).toEqual(event);
         expect(decodePayload(`GET /i?${query} HTTP/1.1`).events[0]).toEqual(event);
+        expect(decodePayload(`GET /collect;v=1/i?${query} HTTP/1.1\nHost: collector.example.com`).events[0]).toEqual(event);
+        expect(decodePayload(`"${GET_REQUEST}"`).events[0]).toEqual(event);
+    });
+
+    test('keeps parameters after an unencoded space in a query string', () => {
+        const decoded = decodePayload('e=pv&page=Pricing | Example&aid=web&tv=js-4.1.0&eid=1&p=web').events[0];
+        expect(decoded.warnings).toEqual([]);
+        expect(field(decoded, 'page').value).toBe('Pricing | Example');
+        expect(field(decoded, 'aid').value).toBe('web');
     });
 
     test('decodes ue_px into the self-describing event', () => {
@@ -157,6 +166,38 @@ describe('decodePayload: POST batch', () => {
         expect(odd.warnings).toContain('Item 2 is not an event object and was skipped.');
         expect(odd.warnings.some(w => w.indexOf('payload_data') !== -1)).toBe(true);
     });
+
+    test('warns when a payload_data POST body has a non-array data property or non-string field values', () => {
+        const badData = decodePayload(JSON.stringify({
+            schema: 'iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4',
+            data: { e: 'pv' },
+        }));
+        expect(badData.format).toBe('POST body (payload_data)');
+        expect(badData.warnings).toContain('A POST body must have a "data" array of event objects.');
+
+        const badTypes = decodePayload(JSON.stringify({
+            schema: 'iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4',
+            data: [{
+                e: 'ue', eid: '1', aid: 'a', p: 'web', tv: '1',
+                dtm: 1733990400000,
+                url: null,
+                ue_px: {
+                    schema: 'iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0',
+                    data: { schema: 'iglu:com.acme/click/jsonschema/1-0-0', data: { id: 1 } },
+                },
+            }],
+        })).events[0];
+        expect(badTypes.warnings).toContain('dtm: payload_data values must be strings (got number).');
+        expect(badTypes.warnings).toContain('url: payload_data values must be strings (got null).');
+        expect(badTypes.warnings).toContain('ue_px is a Base64 parameter, but received a JSON object instead of a Base64 string.');
+    });
+
+    test('extracts a JSON POST body from a raw HTTP request', () => {
+        const rawHttp = `POST /com.snowplowanalytics.snowplow/tp2 HTTP/1.1\r\nContent-Type: application/json\r\n\r\n${POST_BODY}`;
+        const parsed = decodePayload(rawHttp);
+        expect(parsed.format).toBe('POST body (payload_data)');
+        expect(parsed.events).toHaveLength(2);
+    });
 });
 
 describe('decodePayload: warnings', () => {
@@ -173,7 +214,7 @@ describe('decodePayload: warnings', () => {
         ]);
     });
 
-    test('flags e=ue without properties, and values outside the allowed list', () => {
+    test('flags e=ue without properties, ue_px/ue_pr on other events, duplicates, and values outside the allowed list', () => {
         const ue = decodePayload('e=ue&eid=1&aid=a&p=web&tv=1').events[0];
         expect(ue.warnings).toEqual(['e=ue needs the event properties: ue_px or ue_pr is missing.']);
         const odd = decodePayload('e=xx&eid=1&aid=a&p=tablet&tv=1').events[0];
@@ -181,6 +222,31 @@ describe('decodePayload: warnings', () => {
             'e=xx is not one of the allowed values: ue, pv, pp, tr, ti, se.',
             'p=tablet is not one of the allowed values: web, mob, pc, srv, app, tv, cnsl, iot, headset.',
         ]);
+        const wrongEvent = decodePayload(`e=pv&ue_px=${UE_PX}&tv=1&tv=2&eid=1&aid=a&p=web`).events[0];
+        expect(wrongEvent.warnings).toContain('tv is sent more than once.');
+        expect(wrongEvent.warnings).toContain('ue_px / ue_pr is only read for e=ue, but e=pv.');
+        const both = decodePayload(`e=ue&ue_px=${UE_PX}&ue_pr=${encodeURIComponent('{"schema":"iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0","data":{"schema":"iglu:com.acme/x/jsonschema/1-0-0","data":{}}}')}&cx=${CX}&co=${encodeURIComponent(JSON.stringify(CONTEXTS))}&eid=1&aid=a&p=web&tv=1`).events[0];
+        expect(both.warnings).toContain('Both ue_px and ue_pr are sent: send only one.');
+        expect(both.warnings).toContain('Both cx and co are sent: send only one.');
+    });
+
+    test('validates envelope schemas, Iglu URIs, and missing data in self-describing JSON', () => {
+        const badEnvelope = decodePayload(
+            `e=ue&eid=1&aid=a&p=web&tv=1&ue_pr=${encodeURIComponent(JSON.stringify({ data: { schema: 'not-a-uri' } }))}`
+            + `&co=${encodeURIComponent(JSON.stringify({ data: [{ schema: 'bad-entity-uri' }] }))}`,
+        ).events[0];
+        expect(badEnvelope.warnings).toContain('ue_pr: expected outer schema iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0.');
+        expect(badEnvelope.warnings).toContain('ue_pr: "not-a-uri" is not a valid Iglu schema URI.');
+        expect(badEnvelope.warnings).toContain('ue_pr: self-describing event has no data.');
+        expect(badEnvelope.warnings).toContain('co: expected outer schema iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0.');
+        expect(badEnvelope.warnings).toContain('co: entity 1 schema "bad-entity-uri" is not a valid Iglu URI.');
+        expect(badEnvelope.warnings).toContain('co: entity 1 has no data.');
+    });
+
+    test('does not mark failed ue_pr/co values with a section pointer', () => {
+        const event = decodePayload('e=ue&ue_pr=see%20self_describing_event&co=see%20entities&eid=1&aid=a&p=web&tv=1').events[0];
+        expect(field(event, 'ue_pr').section).toBeUndefined();
+        expect(field(event, 'co').section).toBeUndefined();
     });
 
     test('keeps going when a value does not decode', () => {
@@ -204,7 +270,13 @@ describe('Base64', () => {
         expect(decodeBase64Json('eyJhIjoiw7wifQ')).toEqual({ a: 'ü' });
         expect(decodeBase64Json('eyJhIjoiPj4-In0')).toEqual({ a: '>>>' });
         expect(decodeBase64Json('eyJhIjoiPj4+In0=')).toEqual({ a: '>>>' });
+        expect(utf8Decode([0xf0, 0x9f, 0x9a, 0x80])).toBe('🚀');
         expect(() => base64ToBytes('a')).toThrow('not valid Base64');
+        // Overlong encodings, UTF-16 surrogates and code points above U+10FFFF are invalid UTF-8.
+        expect(() => utf8Decode([0xe0, 0x80, 0xaf])).toThrow('not valid UTF-8');
+        expect(() => utf8Decode([0xf0, 0x80, 0x80, 0xaf])).toThrow('not valid UTF-8');
+        expect(() => utf8Decode([0xed, 0xa0, 0x80])).toThrow('not valid UTF-8');
+        expect(() => utf8Decode([0xf4, 0x90, 0x80, 0x80])).toThrow('not valid UTF-8');
     });
 
     test('treats prototype names as plain parameter names', () => {
@@ -223,6 +295,9 @@ describe('Base64', () => {
         expect(columnsForSchema('contexts', 'iglu:com.acme/myEvent-v2/jsonschema/3-1-0')).toEqual({
             column_name: 'contexts_com_acme_my_event_v2_3',
         });
+        expect(columnsForSchema('unstruct_event', 'iglu:com.acme/HTTPRequest/jsonschema/1-0-0')).toEqual({
+            column_name: 'unstruct_event_com_acme_http_request_1',
+        });
         expect(columnsForSchema('contexts', 'not a schema')).toEqual({});
     });
 });
@@ -232,8 +307,14 @@ describe('looksLikeRequest', () => {
         expect(looksLikeRequest(GET_REQUEST)).toBe(true);
         expect(looksLikeRequest(GET_REQUEST.slice(GET_REQUEST.indexOf('?') + 1))).toBe(true);
         expect(looksLikeRequest('GET /i?e=pv&tv=js-4.1.0 HTTP/1.1')).toBe(true);
+        expect(looksLikeRequest('POST /com.snowplowanalytics.snowplow/tp2 HTTP/1.1')).toBe(true);
         expect(looksLikeRequest('e=ue&ue_px=abc')).toBe(true);
         expect(looksLikeRequest('  https://c.example.com/i?aid=web&e=se&se_ca=shop  ')).toBe(true);
+        // Broken/partial GET requests (missing or invalid e=, or quoted) stay out of ?q= too.
+        expect(looksLikeRequest('https://collector.example.com/i?aid=web&duid=85094061-f702-4b62-a46d-20f7226b4741')).toBe(true);
+        expect(looksLikeRequest('aid=web&duid=85094061-f702-4b62-a46d-20f7226b4741')).toBe(true);
+        expect(looksLikeRequest('e=pageview&tv=1')).toBe(true);
+        expect(looksLikeRequest('"https://collector.example.com/i?aid=web&duid=123&e=pv"')).toBe(true);
         expect(looksLikeRequest(POST_BODY)).toBe(true);
         expect(looksLikeRequest('{"e": "pv"}')).toBe(true);
         expect(looksLikeRequest('[{"e": "pv"}]')).toBe(true);
@@ -244,7 +325,7 @@ describe('looksLikeRequest', () => {
 
     test('stays false for searches', () => {
         ['', 'dtm', 'e', 'parameter:e', 'parameter:url', 'column:page_url', 'timestamp',
-            'e=pv', 'e=pv&foo=1', 'e=pageview&tv=1', 'x=pv&tv=1', 'se=pv&tv=1']
+            'https://snowplow.io', 'e=pv', 'e=pv&e=pv', 'e=pv&foo=1', 'x=pv&tv=1', 'se=pv&tv=1']
             .forEach(text => expect([text, looksLikeRequest(text)]).toEqual([text, false]));
     });
 });

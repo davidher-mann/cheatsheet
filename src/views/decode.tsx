@@ -1,26 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useHistory, useLocation } from 'react-router-dom';
 import classNames from 'classnames';
 
 import { DecodedEvent, DecodedField, DecodeResult, SelfDescribingJson, decodePayload, looksLikeRequest } from '../utils/decode/decode';
 import { copyTextToClipboard } from '../utils/copyTextToClipboard';
-import { filterCheatsheet, isActiveSearch, splitOperator } from '../utils/filterCheatsheet';
-import Category from '../modules/models/category';
-import cheatsheetData from '../modules/cheatsheet.json';
+import { isActiveSearch } from '../utils/filterCheatsheet';
 import igluCentralVendors from '../modules/iglu-central-vendors.json';
-import { parameterLink } from '../utils/parameterLink';
+import { parameterLink, withSearchParam } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
 import Header from '../components/header';
-import { operatorFor } from '../components/searchBar';
 import Footer from '../components/footer';
 import { Toast } from '../components/toast';
-import { ChevronRightIcon, InfoIcon, WarningIcon } from '../components/icons';
+import { ChevronRightIcon, CopyIcon, InfoIcon, WarningIcon } from '../components/icons';
 
 const TITLE = 'Decode a tracker request · Tracker Protocol cheat sheet';
-
-const findsAnything = (query: string) => filterCheatsheet(cheatsheetData as Category[], query)
-    .some(category => category.content.some(subcategory => subcategory.table.length > 0));
 
 // A page view as the JavaScript tracker v4 sends it with GET, with a Base64 entity (cx).
 export const EXAMPLE_REQUEST = 'https://collector.example.com/i?e=pv'
@@ -52,9 +46,9 @@ const preview = (text: string): string => text.length > 40 ? text.slice(0, 37) +
 
 // A size split into its columns ({dvce_screenwidth: 1920, …}) reads as one "column: value" line each;
 // anything else that isn't text (JSON that didn't have the expected shape) as JSON.
-const asText = (value: unknown): string => {
+const asText = (value: unknown, splitColumns: boolean): string => {
     if (typeof value === 'string') return value;
-    if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0
+    if (splitColumns && value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0
         && Object.values(value).every(v => typeof v === 'number')) {
         return Object.entries(value).map(([column, v]) => `${column}: ${v}`).join('\n');
     }
@@ -65,11 +59,15 @@ const button = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-medium 
 const card = "overflow-hidden bg-white border border-gray-200 shadow-sm rounded-xl dark:bg-gray-900 dark:border-gray-800 dark:shadow-none";
 const sectionHeading = "px-4 py-3 text-sm font-semibold text-gray-900 border-b border-gray-100 dark:text-gray-100 dark:border-gray-800";
 const copyable = "text-left break-all rounded cursor-copy hover:bg-primary-50 dark:hover:bg-primary-400/10";
+const copyCodeButton = "inline-flex items-center gap-1 px-2 py-1 font-sans text-xs font-medium rounded-md text-gray-600 bg-white/90 border border-gray-200 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:bg-gray-900/90 dark:border-gray-700 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
 type CopyFn = (text: string) => void;
 
-const Warnings = ({ warnings }: { warnings: string[] }) => warnings.length === 0 ? null : (
-    <ul className="px-4 py-3 space-y-1 text-sm leading-relaxed border-b text-amber-900 bg-amber-50 border-amber-200 dark:text-amber-200 dark:bg-amber-400/10 dark:border-amber-400/25">
+const Warnings = ({ warnings, bordered = true }: { warnings: string[]; bordered?: boolean }) => warnings.length === 0 ? null : (
+    <ul className={classNames(
+        'px-4 py-3 space-y-1 text-sm leading-relaxed text-amber-900 bg-amber-50 dark:text-amber-200 dark:bg-amber-400/10',
+        bordered && 'border-b border-amber-200 dark:border-amber-400/25',
+    )}>
         {warnings.map((warning, index) => (
             <li key={index} className="flex items-start gap-2">
                 <WarningIcon className="size-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -80,16 +78,16 @@ const Warnings = ({ warnings }: { warnings: string[] }) => warnings.length === 0
 );
 
 // The value column: the decoded value when it differs, with the value as sent beneath it.
-// The decoder points ue_px/ue_pr and cx/co at the sections below with these two strings; any other
-// field that decodes to the same text (page=see%20entities) is just text.
-const POINTER_FIELDS = ['ue_px', 'ue_pr', 'cx', 'co'];
+// Uses field.section (set only when ue_px/ue_pr or cx/co decoded cleanly) so raw URL-decoded text
+// never masquerades as a pointer.
 const FieldValue = ({ field, hasEntities, copy }: { field: DecodedField; hasEntities: boolean; copy: CopyFn }) => {
     // An envelope with an empty list (or only entities without a schema) has no section below.
-    const pointer = POINTER_FIELDS.indexOf(field.parameter) === -1 ? undefined
-        : field.decoded === 'see entities' ? (hasEntities ? 'Entities, below ↓' : 'No entities')
-        : field.decoded === 'see self_describing_event' ? 'Self-describing event, below ↓'
+    const pointer = field.section === 'entities' ? (hasEntities ? 'Entities, below ↓' : 'No entities')
+        : field.section === 'self_describing_event' ? 'Self-describing event, below ↓'
         : undefined;
-    const decoded = field.decoded === undefined || pointer ? undefined : asText(field.decoded);
+    const splitColumns = Boolean(field.column_name && / and /.test(field.column_name));
+    const rawDecoded = field.decoded === undefined || pointer ? undefined : asText(field.decoded, splitColumns);
+    const decoded = rawDecoded !== undefined && rawDecoded !== field.value ? rawDecoded : undefined;
     return (
         <div className="flex flex-col items-start gap-0.5">
             {decoded !== undefined && (
@@ -98,16 +96,20 @@ const FieldValue = ({ field, hasEntities, copy }: { field: DecodedField; hasEnti
                 </button>
             )}
             {pointer && <span className="font-sans text-xs text-gray-500 dark:text-gray-400">{pointer}</span>}
-            <button
-                type="button"
-                onClick={() => copy(field.value)}
-                title={decoded !== undefined || pointer ? 'As sent. Click to copy' : 'Click to copy'}
-                className={classNames(copyable, decoded !== undefined || pointer
-                    ? 'text-xs text-gray-500 dark:text-gray-400 line-clamp-3'
-                    : 'text-gray-900 dark:text-gray-100')}
-            >
-                {field.value === '' ? <span className="font-sans italic text-gray-400">empty</span> : field.value}
-            </button>
+            {field.value === '' ? (
+                <span className="font-sans italic text-gray-400">empty</span>
+            ) : (
+                <button
+                    type="button"
+                    onClick={() => copy(field.value)}
+                    title={decoded !== undefined || pointer ? 'As sent. Click to copy' : 'Click to copy'}
+                    className={classNames(copyable, decoded !== undefined || pointer
+                        ? 'text-xs text-gray-500 dark:text-gray-400 line-clamp-3'
+                        : 'text-gray-900 dark:text-gray-100')}
+                >
+                    {field.value}
+                </button>
+            )}
         </div>
     );
 };
@@ -126,7 +128,7 @@ const FieldsTable = ({ fields, hasEntities, copy }: { fields: DecodedField[]; ha
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {fields.map((field, index) => (
-                    <tr key={field.parameter + index} className="align-baseline">
+                    <tr key={`${index}:${field.parameter}`} className="align-baseline">
                         <td className="px-4 py-2 font-mono text-[0.8125rem] whitespace-nowrap">
                             {field.known
                                 ? <Link to={parameterLink(field.parameter, '')} title={`Open ${field.parameter} in the cheat sheet`} className="font-medium rounded text-primary-700 hover:underline dark:text-primary-300">{field.parameter}</Link>
@@ -177,7 +179,8 @@ type SchemaState = { status: 'loading' }
 // Fetched schemas, by URL, for this visit only: showing one again, or for another entity, doesn't
 // fetch it again. No cookies and no referrer go with the request: only the schema's address.
 const schemaCache = new Map<string, Promise<SchemaState>>();
-export const fetchSchema = (url: string): Promise<SchemaState> => {
+export const clearSchemaCache = () => schemaCache.clear();
+const fetchSchema = (url: string): Promise<SchemaState> => {
     let pending = schemaCache.get(url);
     if (!pending) {
         pending = fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
@@ -248,26 +251,36 @@ export const highlightJson = (text: string): React.ReactNode[] => {
     return nodes;
 };
 
-const codeBlock = "p-3 mt-2 overflow-x-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-gray-50 rounded-lg dark:text-gray-100 dark:bg-gray-950";
+const codeBlock = "p-3 pr-20 overflow-x-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-gray-50 rounded-lg dark:text-gray-100 dark:bg-gray-950";
 
 // Rendered with the schema in its key, so a different schema gets fresh state (closed, nothing fetched).
-const SelfDescribing = ({ json, copy }: { json: SelfDescribingJson; copy: CopyFn }) => {
-    const data = JSON.stringify(json.data, null, 2) ?? 'undefined';
-    const central = igluCentral(json.schema);
+const SelfDescribing = React.memo(({ json, copy }: { json: SelfDescribingJson; copy: CopyFn }) => {
+    const data = useMemo(() => JSON.stringify(json.data, null, 2) ?? 'undefined', [json.data]);
+    const highlightedData = useMemo(() => highlightJson(data), [data]);
+    const central = useMemo(() => igluCentral(json.schema), [json.schema]);
     const [open, setOpen] = useState(false);
     const [schema, setSchema] = useState<SchemaState | undefined>();
+    const highlightedSchema = useMemo(
+        () => schema?.status === 'loaded' ? highlightJson(schema.text) : undefined,
+        [schema],
+    );
     // A schema that arrives after the input changed (and this entity went away) is dropped.
     const mounted = useRef(true);
-    useEffect(() => () => { mounted.current = false; }, []);
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
+    const loadSchema = () => {
+        if (!central) return;
+        setSchema({ status: 'loading' });
+        fetchSchema(central.raw).then(result => { if (mounted.current) setSchema(result); });
+    };
     // Fetched only on a click, never on decoding.
     const toggle = () => {
         if (!central) return;
         const next = !open;
         setOpen(next);
-        if (next && (!schema || schema.status === 'failed')) {
-            setSchema({ status: 'loading' });
-            fetchSchema(central.raw).then(result => { if (mounted.current) setSchema(result); });
-        }
+        if (next && (!schema || schema.status === 'failed')) loadSchema();
     };
     return (
         <div className="px-4 py-3">
@@ -280,18 +293,42 @@ const SelfDescribing = ({ json, copy }: { json: SelfDescribingJson; copy: CopyFn
                 )} />
                 <Row label="Column" value={json.column_name} copy={copy} />
             </dl>
-            <pre className={codeBlock}>
-                <button type="button" onClick={() => copy(data)} title="Click to copy" className="text-left rounded cursor-copy">{highlightJson(data)}</button>
-            </pre>
+            <div className="relative mt-2">
+                <button
+                    type="button"
+                    onClick={() => copy(data)}
+                    aria-label="Copy JSON data"
+                    title="Copy JSON"
+                    className={classNames(copyCodeButton, 'absolute top-2 right-2')}
+                >
+                    <CopyIcon className="size-3.5" />
+                    Copy
+                </button>
+                <pre className={codeBlock}><code>{highlightedData}</code></pre>
+            </div>
             {open && schema && central && (
                 // The schema the data should match, set apart from the data above in the accent color.
                 <section aria-label="JSON Schema from Iglu Central" className="mt-3 overflow-hidden border rounded-lg border-primary-200 dark:border-primary-400/25">
                     <header className="px-3 py-2 border-b bg-primary-50 border-primary-200 dark:bg-primary-400/10 dark:border-primary-400/25">
-                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                            <h4 className="text-sm font-semibold text-gray-900 dark:text-white">JSON Schema</h4>
-                            <span className="text-xs text-gray-600 dark:text-gray-300">
-                                from Iglu Central · <span className="font-mono">{central.name} {central.version}</span>
-                            </span>
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                                <h4 className="text-sm font-semibold text-gray-900 dark:text-white">JSON Schema</h4>
+                                <span className="text-xs text-gray-600 dark:text-gray-300">
+                                    from Iglu Central · <span className="font-mono">{central.name} {central.version}</span>
+                                </span>
+                            </div>
+                            {schema.status === 'loaded' && (
+                                <button
+                                    type="button"
+                                    onClick={() => copy(schema.text)}
+                                    aria-label="Copy JSON Schema"
+                                    title="Copy JSON Schema"
+                                    className={copyCodeButton}
+                                >
+                                    <CopyIcon className="size-3.5" />
+                                    Copy
+                                </button>
+                            )}
                         </div>
                         {schema.status === 'loaded' && schema.description && (
                             <p className="mt-0.5 text-sm text-gray-700 dark:text-gray-300">{schema.description}</p>
@@ -299,22 +336,27 @@ const SelfDescribing = ({ json, copy }: { json: SelfDescribingJson; copy: CopyFn
                     </header>
                     {schema.status === 'loaded' ? (
                         <pre className="p-3 overflow-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-white max-h-96 dark:text-gray-100 dark:bg-gray-950">
-                            <button type="button" onClick={() => copy(schema.text)} title="Click to copy" className="text-left rounded cursor-copy">{highlightJson(schema.text)}</button>
+                            <code>{highlightedSchema}</code>
                         </pre>
                     ) : (
                         <p className="px-3 py-3 text-sm text-gray-600 bg-white dark:text-gray-400 dark:bg-gray-950" aria-live="polite">
                             {schema.status === 'loading' ? 'Loading the schema from Iglu Central…'
                                 : schema.status === 'missing' ? 'This version is not in Iglu Central.'
-                                : 'Could not load the schema from Iglu Central. Try again later.'}
+                                : <>
+                                    Could not load the schema from Iglu Central.{' '}
+                                    <button type="button" onClick={loadSchema} className="font-medium underline rounded text-primary-700 hover:text-primary-900 dark:text-primary-300 dark:hover:text-primary-200">
+                                        Try again
+                                    </button>
+                                </>}
                         </p>
                     )}
                 </section>
             )}
         </div>
     );
-};
+});
 
-const EventCard = ({ event, index, count, format, copy }: { event: DecodedEvent; index: number; count: number; format: string; copy: CopyFn }) => (
+const EventCard = React.memo(({ event, index, count, format, copy }: { event: DecodedEvent; index: number; count: number; format: string; copy: CopyFn }) => (
     <section className={classNames(card, 'mb-4')} aria-label={`Event ${index + 1}`}>
         <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 border-b border-gray-100 dark:border-gray-800">
             <h2 className="text-base font-semibold text-gray-900 dark:text-white">
@@ -336,7 +378,7 @@ const EventCard = ({ event, index, count, format, copy }: { event: DecodedEvent;
             </div>
         </>}
     </section>
-);
+));
 
 const Decode = () => {
     const location = useLocation<DecodeLocationState>();
@@ -347,15 +389,24 @@ const Decode = () => {
     const [text, setText] = useState(initial);
     const [search, setSearch] = useState('');
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const toastIdRef = useRef(0);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
     const [toast, setToast] = useState<{ text: string; isError: boolean; id: number } | undefined>();
 
     useEffect(() => applyTheme(theme), [theme]);
 
     useEffect(() => {
-        const previous = document.title;
+        const previousTitle = document.title;
         document.title = TITLE;
-        return () => { document.title = previous; };
+        const canonical = document.querySelector('link[rel="canonical"]');
+        const previousCanonical = canonical?.getAttribute('href');
+        if (canonical && previousCanonical) {
+            canonical.setAttribute('href', new URL('/decode', previousCanonical).toString());
+        }
+        return () => {
+            document.title = previousTitle;
+            if (canonical && previousCanonical) canonical.setAttribute('href', previousCanonical);
+        };
     }, []);
 
     // Wide screens focus the decoder's field, not the header search (see SearchBar's autoFocus), so
@@ -364,12 +415,13 @@ const Decode = () => {
         if (window.matchMedia?.('(min-width: 1024px)').matches) textareaRef.current?.focus();
     }, []);
 
-    // A request handed over from the search waits in router state. Once the field holds something
-    // else, drop it, so Back to this page doesn't bring back a request that was edited or replaced.
+    // Consume a request handed over from the search once, then drop it from router state so the
+    // payload never lingers in browser session history (Back/Forward or tab restore).
     useEffect(() => {
-        const handedOver = (history.location.state as DecodeLocationState)?.input;
-        if (handedOver !== undefined && handedOver !== text) history.replace({ ...history.location, state: undefined });
-    }, [text, history]);
+        if ((history.location.state as DecodeLocationState)?.input !== undefined) {
+            history.replace({ ...history.location, state: undefined });
+        }
+    }, [history]);
 
     // Decoding redraws the whole result, so it waits for a typing pause, like the search.
     useEffect(() => {
@@ -384,40 +436,30 @@ const Decode = () => {
         return () => window.clearTimeout(timer);
     }, [toast]);
 
-    // The header search searches the cheat sheet: a search typed here opens it on the home page,
-    // after the same typing pause. It waits while the search isn't finished: while an operator is
-    // being typed ("par" → "parameter:"; Enter there searches the text at once), while only an
-    // operator is typed ("parameter:"), and while an operator search finds nothing yet
-    // ("column:con": pick a suggestion), also after the field loses focus, so clicking into the
-    // decoder doesn't jump away. A request pasted into it is decoded here instead, so it never
-    // reaches the URL.
+    // A request pasted into the header search is decoded here immediately, so it never reaches the URL.
+    // Normal cheat-sheet searches wait for Enter or a picked suggestion (see Header onSearch below) so
+    // pausing mid-word never navigates away and wipes a pasted request.
     useEffect(() => {
         const query = search.trim();
-        if (!query) return;
-        if (looksLikeRequest(query)) {
-            setSearch('');
-            setInput(query);
-            setText(query);
-            // Out of the header search, which would otherwise show its tips for the emptied field.
-            textareaRef.current?.focus();
-            return;
-        }
-        // operatorFor gets the text as typed, as SearchBar does: "par " (with a space) is no operator.
-        if (!isActiveSearch(query) || operatorFor(search) || (splitOperator(query) && !findsAnything(query))) return;
-        const timer = window.setTimeout(() => history.push(`/?q=${encodeURIComponent(query).replace(/%3A/gi, ':')}`), 300);
-        return () => window.clearTimeout(timer);
-    }, [search, history]);
+        if (!query || !looksLikeRequest(query)) return;
+        setSearch('');
+        setInput(query);
+        setText(query);
+        // Out of the header search, which would otherwise show its tips for the emptied field.
+        textareaRef.current?.focus();
+    }, [search]);
 
     const { result, error } = useMemo(() => decode(text), [text]);
 
-    const copy: CopyFn = async value => {
+    const copy: CopyFn = useCallback(async value => {
+        const id = ++toastIdRef.current;
         try {
             await copyTextToClipboard(value);
-            setToast({ text: `Copied "${preview(value)}" to clipboard`, isError: false, id: Date.now() });
+            setToast({ text: `Copied "${preview(value)}" to clipboard`, isError: false, id });
         } catch (err) {
-            setToast({ text: `Failed to copy "${preview(value)}" to clipboard`, isError: true, id: Date.now() });
+            setToast({ text: `Failed to copy "${preview(value)}" to clipboard`, isError: true, id });
         }
-    };
+    }, []);
 
     const fill = (value: string) => {
         setInput(value);
@@ -431,7 +473,10 @@ const Decode = () => {
                 search={search}
                 onSearch={(value, immediate) => {
                     setSearch(value);
-                    if (immediate && value.trim() && !looksLikeRequest(value)) history.push(`/?q=${encodeURIComponent(value.trim()).replace(/%3A/gi, ':')}`);
+                    const query = value.trim();
+                    if (immediate && isActiveSearch(query) && !looksLikeRequest(query)) {
+                        history.push(`/${withSearchParam('', query)}`);
+                    }
                 }}
                 onClearSearch={() => setSearch('')}
                 autoFocusSearch={false}
@@ -486,7 +531,7 @@ const Decode = () => {
                 </div>
 
                 {result && <div className="max-w-6xl">
-                    {result.warnings.length > 0 && <div className={classNames(card, 'mb-4')}><Warnings warnings={result.warnings} /></div>}
+                    {result.warnings.length > 0 && <div className={classNames(card, 'mb-4')}><Warnings warnings={result.warnings} bordered={false} /></div>}
                     {result.events.map((event, index) => (
                         <EventCard key={index} event={event} index={index} count={result.events.length} format={result.format} copy={copy} />
                     ))}

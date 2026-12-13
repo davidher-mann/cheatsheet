@@ -12,6 +12,9 @@ export interface DecodedField {
     // When it differs from value: the URL-decoded text, a time, split dimensions, or a pointer
     // to the decoded JSON.
     decoded?: unknown;
+    // Set only when ue_px/ue_pr or cx/co actually decoded into the corresponding event section,
+    // so arbitrary URL-decoded text cannot masquerade as a pointer.
+    section?: 'self_describing_event' | 'entities';
     title?: string;
     column_name?: string;
     type?: string;
@@ -83,6 +86,12 @@ export const utf8Decode = (bytes: number[]): string => {
             if (next === undefined || (next & 0xc0) !== 0x80) throw new Error('not valid UTF-8');
             codePoint = (codePoint << 6) | (next & 0x3f);
         }
+        if ((extra === 2 && codePoint < 0x800)
+            || (extra === 3 && codePoint < 0x10000)
+            || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+            || codePoint > 0x10ffff) {
+            throw new Error('not valid UTF-8');
+        }
         if (codePoint > 0xffff) {
             codePoint -= 0x10000;
             out += String.fromCharCode(0xd800 + (codePoint >> 10), 0xdc00 + (codePoint & 0x3ff));
@@ -100,13 +109,20 @@ export const columnsForSchema = (prefix: 'unstruct_event' | 'contexts', schema: 
     : { column_name?: string } => {
     const match = /^iglu:([^/]+)\/([^/]+)\/[^/]+\/(\d+)-(\d+)-(\d+)$/.exec(schema);
     if (!match) return {};
-    const snake = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toLowerCase();
+    const snake = (s: string) => s
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .replace(/[^A-Za-z0-9]+/g, '_')
+        .toLowerCase();
     return { column_name: `${prefix}_${snake(match[1])}_${snake(match[2])}_${match[3]}` };
 };
 
+const isObject = (v: unknown): v is { [key: string]: unknown } =>
+    v !== null && typeof v === 'object' && !Array.isArray(v);
+
 const toSelfDescribing = (prefix: 'unstruct_event' | 'contexts', json: unknown): SelfDescribingJson | undefined => {
-    if (!json || typeof json !== 'object' || typeof (json as { schema?: unknown }).schema !== 'string') return undefined;
-    const { schema, data } = json as { schema: string; data?: unknown };
+    if (!isObject(json) || typeof json.schema !== 'string' || !json.schema.trim()) return undefined;
+    const { schema, data } = json;
     return { schema, ...columnsForSchema(prefix, schema), data };
 };
 
@@ -121,6 +137,8 @@ interface RawField {
     value: string;
     // Already parsed, when a POST body carries JSON instead of a JSON string.
     json?: unknown;
+    // Set when a JSON event object carried a non-string value (Snowplow payload_data expects strings).
+    nonString?: string;
     fromQuery: boolean;
 }
 
@@ -129,7 +147,7 @@ const decodeEvent = (rawFields: RawField[]): DecodedEvent => {
     // No prototype: a parameter named toString or constructor is just a name.
     const seen: { [name: string]: string } = Object.create(null);
 
-    rawFields.forEach(({ name, value, json, fromQuery }) => {
+    rawFields.forEach(({ name, value, json, nonString, fromQuery }) => {
         const parameter = getPayloadParameter(name);
         const field: DecodedField = { parameter: name, value, known: !!parameter };
         if (parameter) {
@@ -140,11 +158,21 @@ const decodeEvent = (rawFields: RawField[]): DecodedEvent => {
             event.warnings.push(`${name} is not in the cheat sheet: check the spelling (the cheat sheet covers the main parameters, so it may still be valid).`);
         }
 
+        const isBase64 = BASE64_PARAMETERS.indexOf(name) !== -1;
+        const isJson = JSON_PARAMETERS.indexOf(name) !== -1;
+        if (nonString) {
+            if (isBase64 && json !== undefined) {
+                event.warnings.push(`${name} is a Base64 parameter, but received a JSON ${nonString} instead of a Base64 string.`);
+            } else {
+                event.warnings.push(`${name}: payload_data values must be strings (got ${nonString}).`);
+            }
+        }
+
         let text = value;
         if (fromQuery) {
             try {
                 // Base64 may use + in its standard alphabet, so + stays + for it.
-                text = urlDecode(value, BASE64_PARAMETERS.indexOf(name) === -1);
+                text = urlDecode(value, !isBase64);
                 if (text !== value) field.decoded = text;
             } catch (e) {
                 event.warnings.push(`${name}: the value could not be URL-decoded (${describe(e)}).`);
@@ -153,36 +181,60 @@ const decodeEvent = (rawFields: RawField[]): DecodedEvent => {
         if (seen[name] !== undefined) event.warnings.push(`${name} is sent more than once.`);
         seen[name] = text;
 
-        if (BASE64_PARAMETERS.indexOf(name) !== -1 || JSON_PARAMETERS.indexOf(name) !== -1) {
+        if (isBase64 || isJson) {
             let parsed: unknown = json;
             if (parsed === undefined) {
                 try {
-                    parsed = BASE64_PARAMETERS.indexOf(name) !== -1 ? decodeBase64Json(text) : JSON.parse(text);
+                    parsed = isBase64 ? decodeBase64Json(text) : JSON.parse(text);
                 } catch (e) {
-                    event.warnings.push(`${name}: could not decode the ${BASE64_PARAMETERS.indexOf(name) !== -1 ? 'Base64 ' : ''}JSON (${describe(e)}).`);
+                    event.warnings.push(`${name}: could not decode the ${isBase64 ? 'Base64 ' : ''}JSON (${describe(e)}).`);
                 }
             }
             if (parsed !== undefined) {
+                const outerSchema = isObject(parsed) ? parsed.schema : undefined;
                 if (name === 'ue_px' || name === 'ue_pr') {
-                    const inner = parsed && typeof parsed === 'object' ? (parsed as { data?: unknown }).data : undefined;
+                    const inner = isObject(parsed) ? parsed.data : undefined;
                     const sde = toSelfDescribing('unstruct_event', inner);
                     if (sde) {
+                        if (typeof outerSchema !== 'string' || outerSchema.indexOf('/unstruct_event/') === -1) {
+                            event.warnings.push(`${name}: expected outer schema iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0.`);
+                        }
+                        if (!sde.column_name) {
+                            event.warnings.push(`${name}: "${sde.schema}" is not a valid Iglu schema URI.`);
+                        }
+                        if (sde.data === undefined) {
+                            event.warnings.push(`${name}: self-describing event has no data.`);
+                        }
                         event.self_describing_event = sde;
                         field.decoded = 'see self_describing_event';
+                        field.section = 'self_describing_event';
                     } else {
                         field.decoded = parsed;
                         event.warnings.push(`${name}: expected {schema: unstruct_event, data: {schema, data}}.`);
                     }
                 } else {
-                    const list = parsed && typeof parsed === 'object' ? (parsed as { data?: unknown }).data : undefined;
+                    const list = isObject(parsed) ? parsed.data : undefined;
                     if (Array.isArray(list)) {
+                        if (typeof outerSchema !== 'string' || outerSchema.indexOf('/contexts/') === -1) {
+                            event.warnings.push(`${name}: expected outer schema iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0.`);
+                        }
                         const entities = event.entities || (event.entities = []);
                         list.forEach((item, i) => {
                             const entity = toSelfDescribing('contexts', item);
-                            if (entity) entities.push(entity);
-                            else event.warnings.push(`${name}: entity ${i + 1} has no schema.`);
+                            if (entity) {
+                                if (!entity.column_name) {
+                                    event.warnings.push(`${name}: entity ${i + 1} schema "${entity.schema}" is not a valid Iglu URI.`);
+                                }
+                                if (entity.data === undefined) {
+                                    event.warnings.push(`${name}: entity ${i + 1} has no data.`);
+                                }
+                                entities.push(entity);
+                            } else {
+                                event.warnings.push(`${name}: entity ${i + 1} has no schema.`);
+                            }
                         });
                         field.decoded = 'see entities';
+                        field.section = 'entities';
                     } else {
                         field.decoded = parsed;
                         event.warnings.push(`${name}: expected {schema: contexts, data: [entities]}.`);
@@ -227,17 +279,32 @@ const decodeEvent = (rawFields: RawField[]): DecodedEvent => {
     if (e !== undefined && e !== 'ue' && hasEventProperties) {
         event.warnings.push(`ue_px / ue_pr is only read for e=ue, but e=${e}.`);
     }
+    if (seen.ue_px !== undefined && seen.ue_pr !== undefined) {
+        event.warnings.push('Both ue_px and ue_pr are sent: send only one.');
+    }
+    if (seen.cx !== undefined && seen.co !== undefined) {
+        event.warnings.push('Both cx and co are sent: send only one.');
+    }
     return event;
 };
 
 // "https://collector/i?e=pv&…", "/i?e=pv&…", "GET /i?e=pv&… HTTP/1.1" or "e=pv&…"
 const queryFields = (input: string): RawField[] => {
-    let query = input;
+    let query = input.split(/\r?\n/)[0].trim();
+    if ((query.startsWith('"') && query.endsWith('"')) || (query.startsWith("'") && query.endsWith("'"))) {
+        query = query.slice(1, -1).trim();
+    }
+    const isHttpLine = /^(?:GET|HEAD|POST)\s+/i.test(query);
+    if (isHttpLine) {
+        query = query.replace(/^(?:GET|HEAD|POST)\s+/i, '').replace(/\s+HTTP\/\d(?:\.\d)?$/i, '');
+    }
+    const isUrlOrPath = isHttpLine || /^https?:\/\//i.test(query) || query.startsWith('/') || query.startsWith('?');
     const question = query.indexOf('?');
-    if (question !== -1 && (question < query.indexOf('=') || query.indexOf('=') === -1)) {
+    if (question !== -1 && (isUrlOrPath || question < query.indexOf('=') || query.indexOf('=') === -1)) {
         query = query.slice(question + 1);
     }
-    query = query.split(/[\s#]/)[0];
+    const hash = query.indexOf('#');
+    if (hash !== -1) query = query.slice(0, hash);
     if (query.indexOf('=') === -1) {
         throw new Error('input is neither a query string (e=pv&…), a collector URL nor a JSON body.');
     }
@@ -253,21 +320,32 @@ const queryFields = (input: string): RawField[] => {
     return fields;
 };
 
+const valueType = (value: unknown): string =>
+    value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+
 const objectFields = (event: { [key: string]: unknown }): RawField[] =>
     Object.keys(event).map(name => {
         const value = event[name];
-        if (value !== null && typeof value === 'object') {
-            return { name, value: JSON.stringify(value), json: value, fromQuery: false };
+        if (typeof value === 'string') {
+            return { name, value, fromQuery: false };
         }
-        return { name, value: String(value), fromQuery: false };
+        if (value !== null && typeof value === 'object') {
+            return { name, value: JSON.stringify(value), json: value, nonString: valueType(value), fromQuery: false };
+        }
+        return { name, value: String(value), nonString: valueType(value), fromQuery: false };
     });
-
-const isObject = (v: unknown): v is { [key: string]: unknown } =>
-    v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export const decodePayload = (input: string): DecodeResult => {
     const text = input.trim();
     if (!text) throw new Error('input is empty.');
+
+    if (/^POST\s+/i.test(text)) {
+        const blank = text.search(/\r?\n\r?\n/);
+        if (blank !== -1) {
+            const bodyText = text.slice(blank).trim();
+            if (bodyText.charAt(0) === '{' || bodyText.charAt(0) === '[') return decodePayload(bodyText);
+        }
+    }
 
     if (text.charAt(0) !== '{' && text.charAt(0) !== '[') {
         return { format: 'GET query string', events: [decodeEvent(queryFields(text))], warnings: [] };
@@ -292,11 +370,14 @@ export const decodePayload = (input: string): DecodeResult => {
             result.warnings.push('A POST body has schema iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4 (or another 1-0-x).');
         }
         items = body.data;
-    } else if (isObject(body)) {
+    } else if (isObject(body) && typeof body.schema === 'string' && body.schema.indexOf('/payload_data/') !== -1) {
+        result.format = 'POST body (payload_data)';
+        result.payload_schema = body.schema;
+        result.warnings.push('A POST body must have a "data" array of event objects.');
+        items = [];
+    } else {
         result.format = 'event object';
         items = [body];
-    } else {
-        throw new Error('the JSON is neither an event, an array of events nor a POST body {schema, data: [events]}.');
     }
 
     items.forEach((item, i) => {
@@ -308,17 +389,22 @@ export const decodePayload = (input: string): DecodeResult => {
 };
 
 // Whether text typed into the search looks like a tracker request rather than a search, so the
-// page can offer to decode it (and keep it out of the URL). True for anything that starts like JSON
-// (a POST body, an event or an array of events, even cut off or broken: no search starts with { or [,
-// and a broken body must stay out of the URL too; the decoder then says what's wrong with it), and
-// for a URL or query string with an event type (e=pv) plus at least one other parameter the cheat
-// sheet knows. "dtm", "parameter:e" or a bare "e=pv" stay searches.
+// page can offer to decode it (and keep it out of the URL). True for:
+// - anything starting like JSON (a POST body, event or array of events, even cut off or broken)
+// - an HTTP(S) URL with a query string (even quoted, or missing/malformed e=)
+// - an HTTP request line ("GET /i?…", "POST /…")
+// - a query string with at least two distinct payload parameters the cheat sheet knows
+// "dtm", "parameter:e", "https://snowplow.io", or a bare "e=pv" stay searches.
 export const looksLikeRequest = (input: string): boolean => {
     const text = input.trim();
     if (text.charAt(0) === '{' || text.charAt(0) === '[') return true;
-    if (!/(^|[?&\s])e=[a-z]{2,3}(&|#|\s|$)/.test(text)) return false;
-    const names = text.match(/(?:^|[?&\s])[A-Za-z_]+(?==)/g) || [];
-    return names
-        .map(name => name.replace(/^[?&\s]/, ''))
-        .some(name => name !== 'e' && getPayloadParameter(name) !== undefined);
+    if (/^["']?https?:\/\/\S+\?\S*=/i.test(text)) return true;
+    if (/^(?:GET|POST)\s+\//i.test(text)) return true;
+    const names = text.match(/(?:^|[?&\s"'])[A-Za-z_]+(?==)/g) || [];
+    const known = new Set(
+        names
+            .map(name => name.replace(/^[?&\s"']/, ''))
+            .filter(name => getPayloadParameter(name) !== undefined),
+    );
+    return known.size >= 2;
 };

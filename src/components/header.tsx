@@ -9,6 +9,7 @@ type Props = {
     search: string;
     onSearch: (text: string, immediate?: boolean) => void;
     onClearSearch: () => void;
+    onHomeClick?: () => void;
     onSearchPanelOpenChange?: (open: boolean) => void;
     autoFocusSearch?: boolean;
     theme: Theme;
@@ -17,13 +18,13 @@ type Props = {
 
 const iconButton = "inline-flex items-center justify-center rounded-lg size-9 text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
-const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, autoFocusSearch, theme, onToggleTheme }: Props) => (
+const Header = ({ search, onSearch, onClearSearch, onHomeClick, onSearchPanelOpenChange, autoFocusSearch, theme, onToggleTheme }: Props) => (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/85 backdrop-blur dark:bg-gray-950/85 dark:border-gray-800">
-        <div className="grid items-center max-w-screen-2xl grid-cols-[1fr_auto] gap-x-4 gap-y-3 px-4 py-3 mx-auto sm:px-6 lg:grid-cols-[1fr_minmax(0,28rem)_1fr]">
+        <div className="grid items-center max-w-screen-2xl grid-cols-[1fr_auto] gap-x-2 sm:gap-x-4 gap-y-3 px-4 py-3 mx-auto sm:px-6 lg:grid-cols-[1fr_minmax(0,28rem)_1fr]">
             {/* Our own title leads; Snowplow's logo only says who the cheat sheet is for. */}
             <div className="flex items-center min-w-0 gap-3 justify-self-start">
-                <Link to="/" className="flex flex-col min-w-0 gap-1.5 rounded-md" aria-label="Tracker Protocol cheat sheet for Snowplow, home">
-                    <span className="text-sm font-semibold leading-none tracking-tight text-gray-900 dark:text-white whitespace-nowrap">
+                <Link to="/" onClick={onHomeClick} className="flex flex-col min-w-0 gap-1.5 rounded-md" aria-label="Tracker Protocol cheat sheet for Snowplow, home">
+                    <span className="text-sm font-semibold leading-none tracking-tight text-gray-900 truncate dark:text-white">
                         Tracker Protocol Cheat Sheet
                     </span>
                     <span className="flex items-center gap-1.5 text-xs leading-none text-gray-500 dark:text-gray-400">
@@ -53,7 +54,7 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, auto
                     to="/decode"
                     exact
                     title="Decode a tracker request"
-                    className="inline-flex items-center h-9 px-3 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
+                    className="inline-flex items-center h-9 px-2.5 sm:px-3 text-sm font-medium whitespace-nowrap text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
                     activeClassName="!text-gray-900 bg-gray-100 dark:!text-white dark:bg-gray-800"
                 >
                     Decode
@@ -63,7 +64,7 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, auto
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Official Snowplow canonical event documentation"
-                    className="items-center hidden h-9 gap-1.5 px-3 mr-1 text-sm font-medium text-gray-600 rounded-lg sm:inline-flex hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
+                    className="items-center hidden h-9 gap-1.5 px-3 mr-1 text-sm font-medium whitespace-nowrap text-gray-600 rounded-lg sm:inline-flex lg:hidden xl:inline-flex hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
                 >
                     Official docs
                     <ExternalLinkIcon className="size-3.5" />

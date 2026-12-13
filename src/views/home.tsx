@@ -8,6 +8,7 @@ import docsCheck from '../modules/docs-check.json';
 import { OPERATORS, filterCheatsheet, isActiveSearch, parseQuery } from '../utils/filterCheatsheet';
 import { formatCheckDate } from '../utils/formatCheckDate';
 import { looksLikeRequest } from '../utils/decode/decode';
+import { readSearchParam, withSearchParam } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
 import Header from '../components/header';
@@ -29,16 +30,12 @@ const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-
 // to a browser as a search engine (public/opensearch.xml). A pasted tracker request never does:
 // the page loads Google Tag Manager, so the URL can reach analytics, and a payload carries user IDs,
 // session IDs and page URLs. It stays in the field, and the page offers to decode it instead.
-const readSearchParam = (search: string) => (new URLSearchParams(search).get('q') ?? '').trim();
-
-// URLSearchParams would write "column:page_url" as "column%3Apage_url"; a colon is valid in a query
-// string, so keep it readable.
-const withSearchParam = (search: string, query: string) => {
-    const params = new URLSearchParams(search);
-    if (query) params.set('q', query);
-    else params.delete('q');
-    const encoded = params.toString().replace(/%3A/gi, ':');
-    return encoded ? `?${encoded}` : '';
+// If public/index.html stripped a request from ?q= before GTM loaded, consume it once here.
+const consumeInitialRequest = (): string => {
+    const win = window as unknown as { __initialRequest?: string };
+    const stashed = win.__initialRequest ?? '';
+    delete win.__initialRequest;
+    return stashed;
 };
 
 const Home = () => {
@@ -46,7 +43,7 @@ const Home = () => {
     const history = useHistory();
     // A search from the URL is a finished search: filter at once, without the typing pause.
     // A request found there (an old link) moves into the field, and out of the URL (effect below).
-    const [initialQuery] = useState(() => readSearchParam(location.search));
+    const [initialQuery] = useState(() => consumeInitialRequest() || readSearchParam(location.search));
     const [input, setInput] = useState(initialQuery);
     const [query, setQuery] = useState(() => looksLikeRequest(initialQuery) ? '' : initialQuery);
     const [searchPanelOpen, setSearchPanelOpen] = useState(false);
@@ -109,16 +106,22 @@ const Home = () => {
     const awaitingPick = searchPanelOpen && searching && matches === 0;
     const clearSearch = () => setInput('');
     const request = looksLikeRequest(input);
-    // Router state, not the URL: see readSearchParam.
-    const openDecoder = () => {
-        const state: DecodeLocationState = { input: input.trim() };
+    // Router state, not the URL: see comment above.
+    const openDecoder = (raw: string = input) => {
+        const state: DecodeLocationState = { input: raw.trim() };
         clearSearch();
         history.push('/decode', state);
     };
-    // A value picked from the suggestions is a finished search: show its result at once.
+    // A value picked from the suggestions (or submitted with Enter) is a finished search: show it
+    // at once, unless it looks like a request (which opens /decode instead of reaching ?q=).
     const search = (text: string, immediate = false) => {
         setInput(text);
-        if (immediate) setQuery(text.trim());
+        if (!immediate) return;
+        if (looksLikeRequest(text)) {
+            openDecoder(text);
+        } else {
+            setQuery(text.trim());
+        }
     };
 
     return (
@@ -127,6 +130,7 @@ const Home = () => {
                 search={input}
                 onSearch={search}
                 onClearSearch={clearSearch}
+                onHomeClick={clearSearch}
                 onSearchPanelOpenChange={setSearchPanelOpen}
                 theme={theme}
                 onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -164,7 +168,7 @@ const Home = () => {
                         </p>
                         <button
                             type="button"
-                            onClick={openDecoder}
+                            onClick={() => openDecoder()}
                             className="inline-flex items-center gap-1.5 px-4 py-2 mt-5 text-sm font-semibold text-white rounded-lg shadow-sm bg-primary hover:bg-primary-800"
                         >
                             Decode this request
