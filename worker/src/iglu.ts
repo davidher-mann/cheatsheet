@@ -9,7 +9,19 @@ import type { ParsedIgluUri, SelfDescribingJson } from "./types.ts";
 const IGLU_URI_REGEX =
   /^iglu:([a-zA-Z0-9._-]+)\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\/([1-9][0-9]*)-(0|[1-9][0-9]*)-(0|[1-9][0-9]*)$/;
 
+// Longest schema URI the collector accepts; real ones are far shorter.
+export const MAX_IGLU_URI_LENGTH = 200;
+
+// Property names are echoed in validation errors, which the public dashboard shows: only plain
+// names are echoed, so a sender cannot put free text on the dashboard through a property name.
+function safeKey(key: string): string {
+  return /^[A-Za-z0-9_]{1,64}$/.test(key) ? key : "<invalid name>";
+}
+
 export function parseIgluUri(uri: string): ParsedIgluUri | null {
+  if (uri.length > MAX_IGLU_URI_LENGTH) {
+    return null;
+  }
   const match = IGLU_URI_REGEX.exec(uri);
   if (!match) {
     return null;
@@ -64,7 +76,7 @@ function validateProperty(
     const allowed = Array.isArray(spec.type) ? spec.type : [spec.type];
     const matched = allowed.some((t) => matchesType(value, t));
     if (!matched) {
-      errors.push(`$.${key}: expected type ${allowed.join("|")}, got ${value === null ? "null" : typeof value}`);
+      errors.push(`$.${safeKey(key)}: expected type ${allowed.join("|")}, got ${value === null ? "null" : typeof value}`);
       return errors;
     }
   }
@@ -74,28 +86,28 @@ function validateProperty(
   }
 
   if (spec.enum && !spec.enum.includes(value)) {
-    errors.push(`$.${key}: value ${JSON.stringify(value)} is not in enum [${spec.enum.join(", ")}]`);
+    errors.push(`$.${safeKey(key)}: value is not in enum [${spec.enum.join(", ")}]`);
   }
 
   if (typeof value === "string") {
     const codePointLength = Array.from(value).length;
     if (spec.minLength !== undefined && codePointLength < spec.minLength) {
-      errors.push(`$.${key}: length ${codePointLength} is shorter than minLength ${spec.minLength}`);
+      errors.push(`$.${safeKey(key)}: length ${codePointLength} is shorter than minLength ${spec.minLength}`);
     }
     if (spec.maxLength !== undefined && codePointLength > spec.maxLength) {
-      errors.push(`$.${key}: length ${codePointLength} exceeds maxLength ${spec.maxLength}`);
+      errors.push(`$.${safeKey(key)}: length ${codePointLength} exceeds maxLength ${spec.maxLength}`);
     }
     if (spec.pattern !== undefined && !new RegExp(spec.pattern).test(value)) {
-      errors.push(`$.${key}: value does not match pattern ${spec.pattern}`);
+      errors.push(`$.${safeKey(key)}: value does not match pattern ${spec.pattern}`);
     }
   }
 
   if (typeof value === "number") {
     if (spec.minimum !== undefined && value < spec.minimum) {
-      errors.push(`$.${key}: value ${value} is less than minimum ${spec.minimum}`);
+      errors.push(`$.${safeKey(key)}: value ${value} is less than minimum ${spec.minimum}`);
     }
     if (spec.maximum !== undefined && value > spec.maximum) {
-      errors.push(`$.${key}: value ${value} exceeds maximum ${spec.maximum}`);
+      errors.push(`$.${safeKey(key)}: value ${value} exceeds maximum ${spec.maximum}`);
     }
   }
 
@@ -128,11 +140,24 @@ export function validateSelfDescribingJson(
     return {
       valid: false,
       parsedUri: null,
-      errors: [`Invalid Iglu SchemaVer URI: ${record.schema}`],
+      errors: ["Invalid Iglu SchemaVer URI on self-describing payload"],
     };
   }
 
-  const schema = IGLU_SCHEMA_REGISTRY[record.schema];
+  // A self-describing JSON is exactly { schema, data }: anything next to them would be stored unchecked.
+  const extraEnvelopeKeys = Object.keys(record).filter((key) => key !== "schema" && key !== "data");
+  if (extraEnvelopeKeys.length > 0) {
+    return {
+      valid: false,
+      parsedUri,
+      errors: [`${record.schema}: only 'schema' and 'data' are allowed on a self-describing payload`],
+    };
+  }
+
+  // Own properties only: `registry["constructor"]` and the like must not resolve to Object.prototype.
+  const schema = Object.hasOwn(IGLU_SCHEMA_REGISTRY, record.schema)
+    ? IGLU_SCHEMA_REGISTRY[record.schema]
+    : undefined;
   if (!schema) {
     return {
       valid: false,
@@ -141,7 +166,9 @@ export function validateSelfDescribingJson(
     };
   }
 
-  const registeredRole = IGLU_SCHEMA_ROLES[record.schema];
+  const registeredRole = Object.hasOwn(IGLU_SCHEMA_ROLES, record.schema)
+    ? IGLU_SCHEMA_ROLES[record.schema]
+    : undefined;
   if (expectedRole && registeredRole && registeredRole !== expectedRole) {
     return {
       valid: false,
@@ -164,16 +191,18 @@ export function validateSelfDescribingJson(
   const errors: string[] = [];
 
   for (const requiredKey of schema.required || []) {
-    if (!(requiredKey in data) || data[requiredKey] === undefined) {
+    if (!Object.hasOwn(data, requiredKey) || data[requiredKey] === undefined) {
       errors.push(`$.${requiredKey}: required property missing`);
     }
   }
 
   for (const [key, value] of Object.entries(data)) {
-    const spec = schema.properties[key];
+    // Own properties only: without this, a property named "toString" or "constructor" would find
+    // Object.prototype's function, count as declared, and slip past additionalProperties: false.
+    const spec = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
     if (!spec) {
       if (schema.additionalProperties === false) {
-        errors.push(`$.${key}: additional property not allowed by ${parsedUri.name}/${parsedUri.version}`);
+        errors.push(`$.${safeKey(key)}: additional property not allowed by ${parsedUri.name}/${parsedUri.version}`);
       }
       continue;
     }

@@ -184,6 +184,12 @@ describe('Snowplow tracking helpers & /usage UI components', () => {
             expect(await screen.findByText(/Validated against Iglu/i)).toBeInTheDocument();
             expect(onEventSent).toHaveBeenCalledTimes(1);
 
+            // A lab event is sent like the tracker's own: anonymised, and without the page's query string.
+            const [, init] = (global.fetch as jest.Mock).mock.calls[0];
+            expect(init.headers['SP-Anonymous']).toBe('*');
+            const sent = JSON.parse(init.body).data[0];
+            expect(sent.url).not.toMatch(/[?#]/);
+
             fireEvent.click(screen.getByText(/2\. Trigger Schema Violation/i));
             expect(await screen.findByText(/Edge collector not reachable/i)).toBeInTheDocument();
             expect(onEventSent).toHaveBeenCalledTimes(1);

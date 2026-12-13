@@ -54,7 +54,7 @@ Browser (@snowplow/browser-tracker v4, cookieless, BSD-3-Clause)
 Cloudflare Worker (worker/src/index.ts, cf CLI + Workers Static Assets)
   ├── Serves the untouched CRA React 17 SPA build (../build) with SPA fallback
   ├── TP2 Parser (POST /t/v2, /com.snowplowanalytics.snowplow/tp2, GET /i; app_id allowlist)
-  ├── Edge Enrichments (derived_tstamp clock-drift, request.cf Geo, UA, Referer, SP-Anonymous-safe SHA-256 session)
+  ├── Edge Enrichments (derived_tstamp clock-drift, request.cf Geo, UA, Referer, salted SHA-256 of the tracker's in-memory session id)
   ├── Strict Iglu SchemaVer Validator (iglu/schemas/digital.hermann/*, event vs. entity role enforcement)
   │     ├── Valid   ──▶ Cloudflare D1 (SQLite): atomic_events
   │     └── Invalid ──▶ Cloudflare D1 (SQLite): bad_events (schema_violations / adapter_failures / enrichment_failures)
@@ -64,6 +64,17 @@ Cloudflare Worker (worker/src/index.ts, cf CLI + Workers Static Assets)
 CI / Local Verification (GitHub Actions + Docker Compose)
   └── Official Snowplow Micro validates every custom Iglu schema on every PR
 ```
+
+### What the public dashboard can and cannot show
+
+`/usage` and `/api/usage/overview` are public, and anyone can post events to the collector. The collector therefore decides what may appear there:
+
+- **Visits, not people.** The tracker keeps a random session id in memory (no cookie, no storage): it lasts for one page load. The collector stores only a salted hash of it, so "Daily visits" counts page loads. The IP address is never stored; it is used once per request as the key of the rate limiter.
+- **No query strings.** The page keeps the search in `?q=`. The tracker sends the page URL without query string and fragment, and the collector cuts them again from `url` and `refr` before a bad event is stored.
+- **Search terms** are sanitized in the browser and again by the collector: anything that looks like an e-mail, a URL or a long number, or uses characters a search of the cheat sheet doesn't need, becomes `[redacted]`.
+- **Parameter, category and copied field** must name something that is on the cheat sheet (`src/modules/cheatsheet.json`); otherwise the event is quarantined.
+- **Bad events** are published with their failure type, schema and error only. The raw payload stays in D1 for debugging. Validation errors don't repeat what the sender wrote.
+- **Abuse limits.** 120 collector requests a minute per client (`COLLECTOR_RATE_LIMIT` in `worker/cloudflare.config.ts`), 64 KB per request, 25 events per batch, 4 KB per stored event JSON. A body that is not a batch of this site's events is refused without a database write.
 
 See [docs/snowplow-edge-architecture.md](docs/snowplow-edge-architecture.md) for the full feasibility analysis, including why **Snowplow Mini** (EOL November 11, 2026; OpenSearch + Postgres ~8 GB RAM, no SQLite) and **Snowplow Micro in production** (SLULA non-production license) were rejected in favor of this architecture.
 

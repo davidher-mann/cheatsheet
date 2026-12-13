@@ -21,7 +21,9 @@ export const applyTheme = (theme: Theme): void => {
     }
 };
 
-// The saved theme, for code outside the home page's theme state (the tracking context, /usage).
-export const getThemeName = (): Theme => getInitialTheme();
+// The theme the page shows right now, for code outside the home page's theme state (the tracking
+// context, /usage). Read from the page, not from storage: storage can be unavailable (private
+// mode), and then the saved value would not follow a theme the visitor has just switched.
+export const isDarkMode = (): boolean => document.documentElement.classList.contains('dark');
 
-export const isDarkMode = (): boolean => getInitialTheme() === 'dark';
+export const getThemeName = (): Theme => (isDarkMode() ? 'dark' : 'light');

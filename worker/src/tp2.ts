@@ -1,5 +1,21 @@
 export const MAX_PAYLOAD_BYTES = 64 * 1024;
 export const MAX_BATCH_EVENTS = 25;
+export const ALLOWED_APP_ID = "snowplow-cheatsheet";
+
+const IGLU_URI_SHAPE = /^iglu:[a-zA-Z0-9._-]+\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\/[0-9]+-[0-9]+-[0-9]+$/;
+
+// A schema key is shown on the public dashboard: keep it only if it looks like a schema URI of
+// sane length, so it cannot carry free text.
+export function safeSchemaKey(schema: string | null | undefined): string | null {
+  return typeof schema === "string" && schema.length <= 200 && IGLU_URI_SHAPE.test(schema) ? schema : null;
+}
+
+// Query strings and fragments can hold what a visitor typed (the page keeps its search in ?q=)
+// or tokens of the referring page: only origin and path are ever stored.
+export function stripUrlQuery(url: string): string {
+  const cut = url.search(/[?#]/);
+  return cut === -1 ? url : url.slice(0, cut);
+}
 
 const PAYLOAD_DATA_SCHEMA_REGEX =
   /^iglu:com\.snowplowanalytics\.snowplow\/payload_data\/jsonschema\/1-0-(0|[1-9][0-9]*)$/;
@@ -7,6 +23,7 @@ const PAYLOAD_DATA_SCHEMA_REGEX =
 export function sanitizeRawSnippet(rawText: string, maxLength: number = 600): string {
   return rawText
     .replace(/"ip"\s*:\s*(?:"(?:\\.|[^"\\])*"|[^,}\]\s]+)/gi, '"ip":"[stripped]"')
+    .replace(/(https?:\/\/[^\s"'\\?#]+)[?#][^\s"'\\]*/gi, "$1")
     .slice(0, maxLength);
 }
 
@@ -20,6 +37,25 @@ export interface TP2ParseFailure {
   error: string;
   schemaKey: string | null;
   snippet: string;
+  // True when the body is a batch whose every event carries this site's app id. Only such a
+  // failure is stored as a bad event; anything else is refused without a database write.
+  attributable: boolean;
+}
+
+function isAttributable(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  const data = (parsed as Record<string, unknown>).data;
+  return (
+    Array.isArray(data) &&
+    data.length > 0 &&
+    data.every(
+      (event) =>
+        event !== null &&
+        typeof event === "object" &&
+        !Array.isArray(event) &&
+        (event as Record<string, unknown>).aid === ALLOWED_APP_ID
+    )
+  );
 }
 
 export function decodeBase64UrlUtf8(encoded: string): string {
@@ -53,6 +89,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       error: "Empty POST body; expected Snowplow payload_data JSON",
       schemaKey: null,
       snippet,
+      attributable: false,
     };
   }
   if (rawText.length > MAX_PAYLOAD_BYTES) {
@@ -61,6 +98,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       error: `Payload size ${rawText.length} exceeds limit of ${MAX_PAYLOAD_BYTES} bytes`,
       schemaKey: null,
       snippet,
+      attributable: false,
     };
   }
 
@@ -73,6 +111,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       error: "Invalid JSON body on Tracker Protocol v2 endpoint",
       schemaKey: null,
       snippet,
+      attributable: false,
     };
   }
 
@@ -82,17 +121,20 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       error: "TP2 body must be a JSON object matching payload_data schema",
       schemaKey: null,
       snippet,
+      attributable: false,
     };
   }
 
   const envelope = parsed as Record<string, unknown>;
+  const attributable = isAttributable(parsed);
   const schema = typeof envelope.schema === "string" ? envelope.schema : null;
   if (!schema || !PAYLOAD_DATA_SCHEMA_REGEX.test(schema)) {
     return {
       ok: false,
-      error: `Unexpected TP2 envelope schema: ${schema ?? "missing"} (expected payload_data/jsonschema/1-0-4)`,
-      schemaKey: schema,
+      error: "Unexpected or missing TP2 envelope schema (expected payload_data/jsonschema/1-0-4)",
+      schemaKey: safeSchemaKey(schema),
       snippet,
+      attributable,
     };
   }
 
@@ -102,6 +144,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       error: "TP2 payload_data.data must be a non-empty array of event maps",
       schemaKey: schema,
       snippet,
+      attributable,
     };
   }
 
@@ -111,6 +154,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       error: `Batch size ${envelope.data.length} exceeds max ${MAX_BATCH_EVENTS} events per request`,
       schemaKey: schema,
       snippet,
+      attributable,
     };
   }
 
@@ -123,6 +167,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
         error: `payload_data.data[${i}] is not a valid key/value event object`,
         schemaKey: schema,
         snippet,
+        attributable,
       };
     }
     events.push(map);
@@ -146,6 +191,7 @@ export function parseTP2GetQuery(url: URL): TP2ParseResult | TP2ParseFailure {
       error: "Empty querystring on GET /i Snowplow pixel endpoint",
       schemaKey: null,
       snippet: safeSearch ? `${url.pathname}?${safeSearch}` : url.pathname,
+      attributable: false,
     };
   }
 

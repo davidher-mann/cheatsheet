@@ -73,6 +73,5 @@ export interface UsageOverviewData {
         failure_type: string;
         schema_key: string | null;
         error_summary: string;
-        raw_payload_snippet: string;
     }>;
 }

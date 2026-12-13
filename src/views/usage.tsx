@@ -12,6 +12,9 @@ import { trackRoutePageView } from '../tracking/snowplow';
 import { UsageOverviewData } from '../types/usage';
 import { isDarkMode } from '../utils/theme';
 
+// A little longer than the collector's pause between two fresh computations (FRESH_COOLDOWN_MS).
+const FRESH_FOLLOW_UP_MS = 5500;
+
 function isOfflineInvalidLabEvent(ev: CapturedTP2Event): boolean {
     return (
         ev.source === 'lab' &&
@@ -189,7 +192,6 @@ export function buildLocalFallbackOverview(localEvents: CapturedTP2Event[], wind
                     error_summary: offlineInvalid
                         ? `Offline preview — expected quarantine (${ev.labKind === 'unknown_schema' ? 'unregistered SchemaVer' : 'Iglu schema violation'})`
                         : (ev.labDetail || 'Validation failure'),
-                    raw_payload_snippet: JSON.stringify(ev.decodedUnstruct || ev.rawPayload).slice(0, 240),
                 };
             }),
     };
@@ -226,6 +228,7 @@ const Usage = () => {
     const isMountedRef = useRef<boolean>(true);
     const requestSeqRef = useRef<number>(0);
     const abortControllerRef = useRef<AbortController | null>(null);
+    const followUpTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
         isMountedRef.current = true;
@@ -234,6 +237,7 @@ const Usage = () => {
         return () => {
             isMountedRef.current = false;
             abortControllerRef.current?.abort();
+            if (followUpTimerRef.current !== null) window.clearTimeout(followUpTimerRef.current);
             unsubscribe();
         };
     }, []);
@@ -286,6 +290,17 @@ const Usage = () => {
 
     useEffect(() => {
         fetchOverview(windowDays);
+    }, [fetchOverview, windowDays]);
+
+    // The collector recomputes the overview at most once every 5 seconds, so the answer right
+    // after a lab event can still be the one from before it. Ask again once that pause is over.
+    const refreshAfterLabEvent = useCallback(() => {
+        fetchOverview(windowDays, true);
+        if (followUpTimerRef.current !== null) window.clearTimeout(followUpTimerRef.current);
+        followUpTimerRef.current = window.setTimeout(() => {
+            followUpTimerRef.current = null;
+            fetchOverview(windowDays, true);
+        }, FRESH_FOLLOW_UP_MS);
     }, [fetchOverview, windowDays]);
 
     const data = useMemo(
@@ -398,9 +413,9 @@ const Usage = () => {
                         }
                     />
                     <KpiCard
-                        label="Daily Sessions"
+                        label="Daily Visits"
                         value={String(data.pipeline.uniqueSessions)}
-                        hint="Cookieless SHA-256 hash"
+                        hint="Page loads, counted without cookies or IP"
                     />
                     <KpiCard
                         label="Engaged Time"
@@ -518,7 +533,7 @@ const Usage = () => {
                 </section>
 
                 {/* Interactive Validation & Bad-Event Lab */}
-                <PipelineLab onEventSent={() => fetchOverview(windowDays, true)} />
+                <PipelineLab onEventSent={refreshAfterLabEvent} />
 
                 {/* Data Governance: Iglu Schema Registry & Bad-Event Quarantine */}
                 <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">

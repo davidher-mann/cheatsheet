@@ -13,6 +13,39 @@ const TRANSPARENT_GIF = new Uint8Array([
 
 const FRESH_COOLDOWN_MS = 5_000;
 
+/**
+ * Throttles the public write endpoints per client. The IP address is only the key of Cloudflare's
+ * rate limiter for this request: it is not stored and not part of any event. Without the binding
+ * (unit tests) nothing is throttled.
+ */
+async function isRateLimited(request: Request, env: Env): Promise<boolean> {
+  const limiter = env.COLLECTOR_RATE_LIMIT as RateLimit | undefined;
+  if (!limiter) {
+    return false;
+  }
+  const key = request.headers.get("CF-Connecting-IP") || "unknown";
+  try {
+    const { success } = await limiter.limit({ key });
+    return !success;
+  } catch {
+    // A failing limiter must not take the collector down with it.
+    return false;
+  }
+}
+
+function rateLimitedResponse(headers: Headers): Response {
+  headers.set("Retry-After", "60");
+  headers.set("Cache-Control", "no-store");
+  return jsonResponse({ accepted: 0, quarantined: 0, error: "Too many requests" }, 429, headers);
+}
+
+// The same body for the caller, but never kept by the browser: a "fresh" answer must not be reused.
+function uncached(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, { status: response.status, headers });
+}
+
 function isSameOriginRequest(request: Request, url: URL): boolean {
   const origin = request.headers.get("Origin");
   if (origin && origin !== url.origin) {
@@ -165,6 +198,10 @@ async function handleCollectorPost(
   const debugMode =
     isSameOriginRequest(request, url) && request.headers.get("X-Snowplow-Debug") === "1";
 
+  if (await isRateLimited(request, env)) {
+    return rateLimitedResponse(headers);
+  }
+
   const rawText = await readBoundedText(request, MAX_PAYLOAD_BYTES);
   if (rawText === null) {
     return new Response(
@@ -178,6 +215,15 @@ async function handleCollectorPost(
   const parsed = parseTP2PostBody(rawText);
 
   if (!parsed.ok) {
+    // Only a batch that carries this site's app id is worth a bad-event row. Anything else
+    // (garbage, an empty body, other apps' events) is refused without a database write.
+    if (!parsed.attributable) {
+      console.warn(JSON.stringify({ level: "warn", event: "tp2_unattributable_rejected", error: parsed.error }));
+      return new Response(
+        JSON.stringify({ accepted: 0, quarantined: 0, error: "Not a Tracker Protocol payload for this site" }),
+        { status: 400, headers }
+      );
+    }
     const badRow: BadEventRow = {
       id: crypto.randomUUID(),
       collector_tstamp: collectorIso,
@@ -271,6 +317,9 @@ async function handleCollectorGetPixel(
   env: Env
 ): Promise<Response> {
   const headers = corsHeaders(request, url, env);
+  if (await isRateLimited(request, env)) {
+    return rateLimitedResponse(headers);
+  }
   const parsed = parseTP2GetQuery(url);
 
   if (parsed.ok) {
@@ -322,7 +371,7 @@ async function handleUsageOverview(
       }
       const cachedAt = Number(cached.headers.get("X-Cached-At") || "0");
       if (cachedAt > 0 && Date.now() - cachedAt < FRESH_COOLDOWN_MS) {
-        return cached;
+        return uncached(cached);
       }
     }
   }
@@ -337,7 +386,9 @@ async function handleUsageOverview(
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
   }
 
-  return response;
+  // The edge keeps the 30-second copy for everyone else; whoever asked for fresh numbers gets an
+  // answer the browser won't reuse, or a second "Refresh" would show the first one again.
+  return wantsFresh ? uncached(response) : response;
 }
 
 async function handleHealth(env: Env): Promise<Response> {

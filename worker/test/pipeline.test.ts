@@ -6,11 +6,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  MAX_STORED_JSON_CHARS,
   computeDerivedTimestamp,
   computeEphemeralSessionHash,
+  extractUrlPath,
   parseReferer,
   parseUserAgent,
   processTP2Event,
+  sanitizeStoredSearchTerm,
 } from "../src/enrich.ts";
 import { parseIgluUri, validateSelfDescribingJson } from "../src/iglu.ts";
 import worker from "../src/index.ts";
@@ -113,6 +116,7 @@ function createSqliteD1(): { db: D1Database; raw: DatabaseSync } {
 
 function createTestEnv(db: D1Database, overrides?: Partial<Env>): Env {
   return {
+    COLLECTOR_RATE_LIMIT: { limit: async () => ({ success: true }) } as RateLimit,
     DB: db,
     ASSETS: {
       fetch: async () => new Response("<html>SPA</html>", { status: 200 }),
@@ -257,7 +261,9 @@ test("Iglu SchemaVer parser & validator enforce strict SchemaVer, roles, and Uni
   });
   assert.equal(invalid.valid, false);
   assert.ok(invalid.errors.some((e) => e.includes("parameter_name")));
-  assert.ok(invalid.errors.some((e) => e.includes("invalid_enum")));
+  assert.ok(invalid.errors.some((e) => e.includes("is not in enum")));
+  // Validation errors are shown on the public dashboard: they never repeat what the sender wrote.
+  assert.ok(!invalid.errors.some((e) => e.includes("invalid_enum")));
   assert.ok(invalid.errors.some((e) => e.includes("additional property")));
 
   const missingSchema = validateSelfDescribingJson({
@@ -952,4 +958,344 @@ test("processTP2Event rejects unknown event types into adapter_failures and fore
   );
   assert.equal(foreignAid.ok, false);
   assert.equal(!foreignAid.ok && foreignAid.rejected, true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Review fixes: validation bypass, what reaches the public dashboard, abuse limits, visits, caching
+// ---------------------------------------------------------------------------------------------
+
+const PAYLOAD_DATA = "iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4";
+const UNSTRUCT = "iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0";
+const CONTEXTS = "iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0";
+const SITE = "https://cheatsheet.hermann.digital";
+
+function ueEvent(schema: string, data: Record<string, unknown>, extra: Record<string, string> = {}) {
+  return {
+    e: "ue",
+    aid: "snowplow-cheatsheet",
+    p: "web",
+    url: `${SITE}/`,
+    ue_px: b64url({ schema: UNSTRUCT, data: { schema, data } }),
+    ...extra,
+  };
+}
+
+function postBatch(env: Env, events: unknown[], headers: Record<string, string> = {}) {
+  return worker.fetch(
+    new Request(`${SITE}/t/v2`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ schema: PAYLOAD_DATA, data: events }),
+    }),
+    env,
+    dummyCtx
+  );
+}
+
+const count = (raw: DatabaseSync, table: string) =>
+  (raw.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get() as { cnt: number }).cnt;
+
+test("additionalProperties: false cannot be bypassed with Object.prototype property names", () => {
+  const uri = "iglu:digital.hermann/bulk_action/jsonschema/1-0-0";
+  const check = (data: unknown) => validateSelfDescribingJson({ schema: uri, data }, "event");
+
+  assert.equal(check({ action: "expand_all" }).valid, true);
+  for (const name of ["toString", "constructor", "valueOf", "hasOwnProperty"]) {
+    const result = check({ action: "expand_all", [name]: "smuggled" });
+    assert.equal(result.valid, false, `${name} must count as an additional property`);
+    assert.ok(result.errors[0].includes("additional property"));
+  }
+  assert.equal(check(JSON.parse('{"action":"expand_all","__proto__":"smuggled"}')).valid, false);
+
+  // A required property cannot be satisfied by an inherited one.
+  assert.equal(check(Object.create({ action: "expand_all" })).valid, false);
+
+  // Nothing may sit next to `schema` and `data`: it would be stored unchecked.
+  const withSibling = validateSelfDescribingJson(
+    { schema: uri, data: { action: "expand_all" }, note: "stored unchecked" },
+    "event"
+  );
+  assert.equal(withSibling.valid, false);
+
+  // Free text in a property name or a schema URI is not repeated in the error.
+  const oddKey = check({ action: "expand_all", "FREE TEXT in a key": 1 });
+  assert.ok(!oddKey.errors.join(" ").includes("FREE TEXT"));
+  const oddUri = validateSelfDescribingJson({ schema: "iglu:FREE TEXT", data: {} }, "event");
+  assert.ok(!oddUri.errors.join(" ").includes("FREE TEXT"));
+  assert.equal(parseIgluUri(`iglu:digital.hermann/${"a".repeat(300)}/jsonschema/1-0-0`), null);
+});
+
+test("a cx that decodes to null is a schema violation, and oversized entities are not stored", async () => {
+  const nullCx = await processTP2Event(
+    { e: "pv", aid: "snowplow-cheatsheet", cx: Buffer.from("null").toString("base64") },
+    makeEdgeCtx()
+  );
+  assert.equal(nullCx.ok, false);
+  if (!nullCx.ok && !nullCx.rejected) assert.equal(nullCx.bad.failure_type, "schema_violations");
+
+  // browser_context allows additional properties, so it could carry a large blob.
+  const bigCx = await processTP2Event(
+    {
+      e: "pv",
+      aid: "snowplow-cheatsheet",
+      cx: b64url({
+        schema: CONTEXTS,
+        data: [
+          {
+            schema: "iglu:com.snowplowanalytics.snowplow/browser_context/jsonschema/2-0-0",
+            data: {
+              viewport: "1x1",
+              documentSize: "1x1",
+              resolution: "1x1",
+              colorDepth: 24,
+              devicePixelRatio: 1,
+              cookiesEnabled: false,
+              online: true,
+              blob: "x".repeat(MAX_STORED_JSON_CHARS),
+            },
+          },
+        ],
+      }),
+    },
+    makeEdgeCtx()
+  );
+  assert.equal(bigCx.ok, false, "entities over the stored size limit must not be accepted");
+});
+
+test("search terms and paths are sanitized again by the collector", async () => {
+  assert.equal(sanitizeStoredSearchTerm("  UE_PX  "), "ue_px");
+  assert.equal(sanitizeStoredSearchTerm("column:page_url"), "column:page_url");
+  assert.equal(sanitizeStoredSearchTerm("e=pv"), "e=pv");
+  assert.equal(sanitizeStoredSearchTerm("jane.doe@mail.example"), "[redacted]");
+  assert.equal(sanitizeStoredSearchTerm("see https://x.example/y"), "[redacted]");
+  assert.equal(sanitizeStoredSearchTerm("1797176763590"), "[redacted]");
+  assert.equal(sanitizeStoredSearchTerm("<b>hello</b>"), "[redacted]");
+  assert.equal(sanitizeStoredSearchTerm("grüße 🙂"), "[redacted]");
+  assert.equal(sanitizeStoredSearchTerm("[redacted]"), "[redacted]");
+
+  assert.equal(extractUrlPath(`${SITE}/usage?q=secret#frag`), "/usage");
+  assert.equal(extractUrlPath(`${SITE}/`), "/");
+  assert.equal(extractUrlPath(`${SITE}/some free text here`), "/(other)");
+  assert.equal(extractUrlPath(`${SITE}/${"a".repeat(200)}`), "/(other)");
+
+  // An unsanitized term posted straight to the collector is redacted in the column and in the stored JSON.
+  const outcome = await processTP2Event(
+    ueEvent("iglu:digital.hermann/cheatsheet_search/jsonschema/1-0-0", {
+      search_term: "Jane.Doe@mail.example",
+      query_length: 21,
+      result_count: 0,
+      matching_categories: 0,
+      is_zero_result: true,
+    }),
+    makeEdgeCtx()
+  );
+  assert.equal(outcome.ok, true);
+  if (outcome.ok) {
+    assert.equal(outcome.row.search_term, "[redacted]");
+    assert.ok(!outcome.row.unstruct_event_json?.toLowerCase().includes("jane"));
+  }
+});
+
+test("parameter interactions must name something that is on the cheat sheet", async () => {
+  const interaction = (data: Record<string, unknown>) =>
+    processTP2Event(
+      ueEvent("iglu:digital.hermann/parameter_interaction/jsonschema/1-0-0", {
+        action: "copy_value",
+        category_title: "Self-describing events",
+        parameter_name: "ue_px",
+        subcategory_title: "Event properties (Base64 encoded)",
+        ...data,
+      }),
+      makeEdgeCtx()
+    );
+
+  assert.equal((await interaction({ copied_field: "column_name" })).ok, true);
+  assert.equal((await interaction({})).ok, true);
+  for (const foreign of [
+    { parameter_name: "FREE TEXT" },
+    { category_title: "FREE TEXT" },
+    { copied_field: "FREE TEXT" },
+  ]) {
+    const outcome = await interaction(foreign);
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok && !outcome.rejected) {
+      assert.equal(outcome.bad.failure_type, "enrichment_failures");
+      assert.ok(!outcome.bad.error_summary.includes("FREE TEXT"));
+    }
+  }
+});
+
+test("bad events never keep or publish query strings, and the public API has no raw payload", async () => {
+  const { db, raw } = createSqliteD1();
+  const env = createTestEnv(db);
+
+  // A schema violation from the page itself: the page URL carries the visitor's search.
+  const res = await postBatch(env, [
+    {
+      e: "ue",
+      aid: "snowplow-cheatsheet",
+      url: `${SITE}/?q=jane.doe@mail.example`,
+      refr: "https://intranet.example/doc?token=abc#section",
+    },
+  ]);
+  assert.equal(res.status, 200);
+  const stored = raw.prepare("SELECT raw_payload_snippet, schema_key FROM bad_events").get() as {
+    raw_payload_snippet: string;
+    schema_key: string | null;
+  };
+  assert.ok(stored.raw_payload_snippet.includes(`${SITE}/`));
+  assert.ok(!stored.raw_payload_snippet.includes("jane.doe"));
+  assert.ok(!stored.raw_payload_snippet.includes("token=abc"));
+
+  // An adapter failure keeps a snippet of the raw body: query strings are cut there too, and a
+  // schema key that is not a schema URI is dropped.
+  const adapter = await worker.fetch(
+    new Request(`${SITE}/t/v2`, {
+      method: "POST",
+      body: JSON.stringify({
+        schema: "FREE TEXT instead of a schema",
+        data: [{ e: "pv", aid: "snowplow-cheatsheet", url: `${SITE}/?q=secret-search` }],
+      }),
+    }),
+    env,
+    dummyCtx
+  );
+  assert.equal(adapter.status, 200);
+  const rows = raw.prepare("SELECT raw_payload_snippet, schema_key, error_summary FROM bad_events").all() as Array<{
+    raw_payload_snippet: string;
+    schema_key: string | null;
+    error_summary: string;
+  }>;
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.ok(!row.raw_payload_snippet.includes("secret-search"));
+    assert.equal(row.schema_key, null);
+    assert.ok(!row.error_summary.includes("FREE TEXT"));
+  }
+
+  const overview = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  const body = (await overview.json()) as UsageOverviewResponse;
+  assert.equal(body.recentBad.length, 2);
+  for (const bad of body.recentBad) {
+    assert.ok(!("raw_payload_snippet" in bad), "the raw payload is not part of the public API");
+  }
+  assert.ok(!JSON.stringify(body).includes("FREE TEXT"));
+});
+
+test("bodies that are not this site's events are refused without a database write", async () => {
+  const { db, raw } = createSqliteD1();
+  const env = createTestEnv(db);
+  const post = (body: string) =>
+    worker.fetch(new Request(`${SITE}/t/v2`, { method: "POST", body }), env, dummyCtx);
+
+  for (const body of [
+    "not json at all",
+    "",
+    "[]",
+    JSON.stringify({ schema: "x".repeat(5000), data: [{ e: "pv" }] }),
+    JSON.stringify({ schema: PAYLOAD_DATA, data: [] }),
+    JSON.stringify({ schema: PAYLOAD_DATA, data: Array.from({ length: 26 }, () => ({ e: "pv", aid: "other-app" })) }),
+  ]) {
+    const res = await post(body);
+    assert.equal(res.status, 400, `expected 400 for ${body.slice(0, 30)}`);
+  }
+  assert.equal(count(raw, "bad_events"), 0);
+  assert.equal(count(raw, "atomic_events"), 0);
+
+  // This site's own oversized batch is still quarantined, so a tracker bug stays visible.
+  const own = await post(
+    JSON.stringify({
+      schema: PAYLOAD_DATA,
+      data: Array.from({ length: 26 }, () => ({ e: "pv", aid: "snowplow-cheatsheet" })),
+    })
+  );
+  assert.equal(own.status, 200);
+  assert.equal(count(raw, "bad_events"), 1);
+});
+
+test("the collector is rate limited per client and writes nothing when the limit is hit", async () => {
+  const { db, raw } = createSqliteD1();
+  const seenKeys: string[] = [];
+  let allow = true;
+  const env = createTestEnv(db, {
+    COLLECTOR_RATE_LIMIT: {
+      limit: async ({ key }: { key: string }) => {
+        seenKeys.push(key);
+        return { success: allow };
+      },
+    } as RateLimit,
+  });
+  const headers = { "CF-Connecting-IP": "203.0.113.9" };
+
+  assert.equal((await postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet" }], headers)).status, 200);
+  assert.equal(count(raw, "atomic_events"), 1);
+
+  allow = false;
+  const limited = await postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet" }], headers);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "60");
+  const pixel = await worker.fetch(
+    new Request(`${SITE}/i?e=pv&aid=snowplow-cheatsheet`, { headers }),
+    env,
+    dummyCtx
+  );
+  assert.equal(pixel.status, 429);
+  assert.equal(count(raw, "atomic_events"), 1);
+  assert.equal(count(raw, "bad_events"), 0);
+  assert.deepEqual(seenKeys, ["203.0.113.9", "203.0.113.9", "203.0.113.9"]);
+
+  // The IP is the limiter's key only: it is in no stored column.
+  const dump = JSON.stringify(raw.prepare("SELECT * FROM atomic_events").all());
+  assert.ok(!dump.includes("203.0.113.9"));
+
+  // The dashboard's read API is not throttled by the collector limit.
+  const overview = await worker.fetch(new Request(`${SITE}/api/usage/overview`, { headers }), env, dummyCtx);
+  assert.equal(overview.status, 200);
+});
+
+test("visits are counted by the tracker's in-memory session id, not by browser type or IP", async () => {
+  const { db, raw } = createSqliteD1();
+  const env = createTestEnv(db, { SESSION_HASH_SALT: "test-salt" });
+  const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const send = (sid: string, page: string, ip: string) =>
+    postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet", p: "web", url: `${SITE}/`, page, sid }], {
+      "SP-Anonymous": "*",
+      "CF-Connecting-IP": ip,
+      "User-Agent": chrome,
+    });
+
+  // Two visitors with the same browser, and one of them on two networks.
+  await send("11111111-1111-4111-8111-111111111111", "visitor A", "203.0.113.1");
+  await send("11111111-1111-4111-8111-111111111111", "visitor A again", "198.51.100.2");
+  await send("22222222-2222-4222-8222-222222222222", "visitor B", "203.0.113.1");
+
+  const rows = raw
+    .prepare("SELECT page_title, ephemeral_session_hash AS hash FROM atomic_events ORDER BY page_title")
+    .all() as Array<{ page_title: string; hash: string }>;
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].hash, rows[1].hash, "same visit, different network: one session");
+  assert.notEqual(rows[0].hash, rows[2].hash, "same browser and network, different visit: two sessions");
+  // The id itself is not stored, only its salted hash.
+  assert.ok(!JSON.stringify(raw.prepare("SELECT * FROM atomic_events").all()).includes("11111111-1111"));
+
+  const overview = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  assert.equal(((await overview.json()) as UsageOverviewResponse).pipeline.uniqueSessions, 2);
+});
+
+test("a fresh overview is never cached by the browser; the default one still is", async () => {
+  const { db } = createSqliteD1();
+  const env = createTestEnv(db);
+  const get = (query: string, headers: Record<string, string> = {}) =>
+    worker.fetch(new Request(`${SITE}/api/usage/overview${query}`, { headers }), env, dummyCtx);
+
+  const normal = await get("?days=7");
+  assert.equal(normal.headers.get("Cache-Control"), "public, max-age=30, s-maxage=30");
+
+  const fresh = await get("?days=7&fresh=1");
+  assert.equal(fresh.headers.get("Cache-Control"), "no-store");
+  assert.equal(((await fresh.json()) as UsageOverviewResponse).windowDays, 7);
+
+  // From another site, fresh=1 is ignored and the cacheable answer is returned.
+  const crossSite = await get("?days=7&fresh=1", { Origin: "https://evil.example" });
+  assert.equal(crossSite.headers.get("Cache-Control"), "public, max-age=30, s-maxage=30");
 });

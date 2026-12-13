@@ -23,7 +23,7 @@ Turn `snowplow-cheatsheet` into a real-world showcase of Snowplow knowledge by t
 
 ### 1. First-Party Cookieless Instrumentation (`src/tracking/`)
 - Replaced legacy Google Tag Manager (`GTM-P9G2NLT`) in `public/index.html` with bundled `@snowplow/browser-tracker` (`v4`, BSD-3-Clause).
-- Configured for **cookieless, anonymous tracking** (`anonymousTracking: { withServerAnonymisation: true }`, `stateStorageStrategy: 'none'`), automatically emitting `SP-Anonymous: *` on collector requests.
+- Configured for **cookieless, anonymous tracking** (`anonymousTracking: { withServerAnonymisation: true, withSessionTracking: true }`, `stateStorageStrategy: 'none'`), automatically emitting `SP-Anonymous: *` on collector requests. The session id lives in memory only, so it lasts for one page load. The page URL is sent without query string and fragment.
 - Sends Tracker Protocol v2 JSON batches (`payload_data/1-0-4`) to same-origin `/t/v2` to avoid third-party cookie restrictions and ad-blocker path filters.
 - Registers a custom **Snowplow Browser Plugin** (`afterTrack`) to stream emitted TP2 payloads into an in-browser ring buffer (`src/tracking/eventLog.ts`) powering the live **TP2 Protocol Inspector** on `/usage`.
 - Attaches `iglu:digital.hermann/cheatsheet_context/jsonschema/1-0-0` as a global entity on every event (`pv`, `pp`, `ue`), resets filter state on non-home routes, and enables Snowplow activity tracking (`page_ping` heartbeats every 10s) to measure genuine engaged time.
@@ -36,7 +36,7 @@ Turn `snowplow-cheatsheet` into a real-world showcase of Snowplow knowledge by t
   - Canonical Snowplow `derived_tstamp` clock-drift adjustment (`collector_tstamp - (stm - dtm)`, clamped at 24h) with range guards against invalid/out-of-bounds timestamps and per-event error isolation inside batches.
   - Zero-MaxMind geolocation via Cloudflare `request.cf` (`country`, `continent`, `timezone`).
   - Anchored-hostname Referer classification (`direct`, `internal`, `search`, `social`, `referral`) and User-Agent parsing (`br_family`, `os_family`, `dvce_type`, including iOS `CriOS`/`FxiOS`/`EdgiOS` and `Chromium`).
-  - Daily-salted SHA-256 ephemeral session hash via Web Crypto API keyed on `derived_tstamp` date (`event_date`) plus optional `SESSION_HASH_SALT` secret; honors `SP-Anonymous: *` by never hashing client IP when the header is present (zero raw IP persistence).
+  - Daily-salted SHA-256 ephemeral session hash via Web Crypto API keyed on `derived_tstamp` date (`event_date`) plus optional `SESSION_HASH_SALT` secret; the hashed value is the tracker's in-memory session id (`sid`), so the dashboard counts visits (page loads); senders without a `sid` fall back to the request seed, which never includes the client IP when `SP-Anonymous: *` is present (zero raw IP persistence).
 - **Iglu Validation & Good/Bad Split (`worker/src/iglu.ts`):**
   - Enforces Snowplow's strict SchemaVer regex (`[1-9][0-9]*-(0|[1-9][0-9]*)-(0|[1-9][0-9]*)`), exact `payload_data`/`unstruct_event`/`contexts` envelope patterns, event vs. entity schema role separation, Unicode code point `minLength`/`maxLength`, required properties, types, enums, numeric bounds, and `additionalProperties: false`.
   - Parity between filesystem `iglu/schemas/digital.hermann/*` and `worker/src/schemaRegistry.ts` is enforced by automated unit tests (`worker/test/pipeline.test.ts`).

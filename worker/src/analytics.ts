@@ -97,7 +97,6 @@ interface RecentBadRaw {
   failure_type: string;
   schema_key: string | null;
   error_summary: string;
-  raw_payload_snippet: string;
 }
 
 function summarizeRecentEvent(row: RecentGoodRaw): string {
@@ -322,7 +321,8 @@ export async function queryUsageOverview(
     `).bind(cutoffDate).all<RecentGoodRaw>(),
 
     db.prepare(`
-      SELECT id, collector_tstamp, failure_type, schema_key, error_summary, raw_payload_snippet
+      -- raw_payload_snippet stays in the database for debugging; it is never published.
+      SELECT id, collector_tstamp, failure_type, schema_key, error_summary
       FROM bad_events
       WHERE event_date >= ?
       ORDER BY collector_tstamp DESC
@@ -546,7 +546,6 @@ export async function queryUsageOverview(
       failure_type: r.failure_type,
       schema_key: r.schema_key,
       error_summary: r.error_summary,
-      raw_payload_snippet: r.raw_payload_snippet,
     })),
   };
 }

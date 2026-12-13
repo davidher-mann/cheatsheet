@@ -1,8 +1,13 @@
-import { decodeBase64UrlUtf8 } from "./tp2.ts";
+import { ALLOWED_APP_ID, decodeBase64UrlUtf8, safeSchemaKey, stripUrlQuery } from "./tp2.ts";
 import { parseIgluUri, validateSelfDescribingJson } from "./iglu.ts";
+import { KNOWN_CATEGORIES, KNOWN_PARAMETERS, KNOWN_ROW_LABELS } from "./vocabulary.ts";
 import type { AtomicEventRow, BadEventRow, SelfDescribingJson } from "./types.ts";
 
-export const ALLOWED_APP_ID = "snowplow-cheatsheet";
+export { ALLOWED_APP_ID };
+// Largest self-describing event, and largest set of entities, stored for one event. What the page
+// sends is a few hundred characters; the cap keeps one request from filling the database.
+export const MAX_STORED_JSON_CHARS = 4096;
+export const REDACTED_SEARCH_TERM = "[redacted]";
 const ALLOWED_EVENT_TYPES = new Set(["pv", "pp", "ue", "se", "tr", "ti"]);
 const COLLECTOR_VERSION = "cf-worker-tp2-1.0.0";
 const ETL_VERSION = "cf-edge-enrich-iglu-1.0.0";
@@ -192,14 +197,41 @@ export function parseReferer(
   }
 }
 
+// The path is listed on the public dashboard ("Viewed /usage"): only short, plain paths are kept.
+function safePath(path: string): string {
+  return /^\/[A-Za-z0-9/_.~-]{0,63}$/.test(path) ? path : "/(other)";
+}
+
 export function extractUrlPath(rawUrl: string | undefined): string | null {
   if (!rawUrl) return null;
   try {
     const parsed = new URL(rawUrl);
-    return parsed.pathname.slice(0, 128) || "/";
+    return safePath(parsed.pathname || "/");
   } catch {
-    return rawUrl.startsWith("/") ? rawUrl.slice(0, 128) : null;
+    return rawUrl.startsWith("/") ? safePath(stripUrlQuery(rawUrl)) : null;
   }
+}
+
+/**
+ * The page sanitizes a search before tracking it, but anyone can post to the collector, so the
+ * collector applies the same rules again and stricter: lowercase, single spaces, and "[redacted]"
+ * for anything that looks personal (e-mail, URL, long number) or uses characters a search of the
+ * cheat sheet doesn't need. Search terms are listed on the public dashboard.
+ */
+export function sanitizeStoredSearchTerm(raw: string): string {
+  const term = raw.trim().replace(/\s+/g, " ").toLowerCase();
+  if (term === REDACTED_SEARCH_TERM) return term;
+  if (
+    term.length === 0 ||
+    term.length > 48 ||
+    term.includes("@") ||
+    /https?:\/\//.test(term) ||
+    /[0-9]{9,}/.test(term) ||
+    !/^[a-z0-9 _:.=,+-]+$/.test(term)
+  ) {
+    return REDACTED_SEARCH_TERM;
+  }
+  return term;
 }
 
 export async function computeEphemeralSessionHash(
@@ -234,14 +266,15 @@ export function makeBadRow(
   const sanitized: Record<string, string> = {};
   for (const [k, v] of Object.entries(rawPayload)) {
     if (k.toLowerCase() === "ip") continue;
-    sanitized[k] = v;
+    // The page URL carries the visitor's search (?q=) and a referrer can carry anything.
+    sanitized[k] = k === "url" || k === "refr" ? stripUrlQuery(v) : v;
   }
   return {
     id: crypto.randomUUID(),
     collector_tstamp: collectorIso,
     event_date: eventDate,
     failure_type: failureType,
-    schema_key: schemaKey,
+    schema_key: safeSchemaKey(schemaKey),
     error_summary: (errors[0] || "Unknown validation error").slice(0, 240),
     errors_json: JSON.stringify(errors),
     raw_payload_snippet: JSON.stringify(sanitized).slice(0, 900),
@@ -295,7 +328,7 @@ export async function processTP2Event(
         eventDate,
         "adapter_failures",
         null,
-        [`Invalid or missing Snowplow event type 'e': ${eventType ?? "missing"}`],
+        ["Invalid or missing Snowplow event type 'e'"],
         raw
       ),
     };
@@ -379,12 +412,24 @@ export async function processTP2Event(
       };
     }
 
-    unstructEvent = envelope.data as SelfDescribingJson;
+    const validatedEvent = envelope.data as SelfDescribingJson;
+    unstructEvent = { schema: validatedEvent.schema, data: validatedEvent.data };
     eventVendor = validation.parsedUri.vendor;
     eventName = validation.parsedUri.name;
     eventFormat = validation.parsedUri.format;
     eventVersion = validation.parsedUri.version;
     schemaUri = validation.parsedUri.uri;
+
+    // Sanitize the search term before anything is stored, the JSON copy of the event included.
+    if (eventVendor === "digital.hermann" && eventName === "cheatsheet_search") {
+      unstructEvent = {
+        schema: unstructEvent.schema,
+        data: {
+          ...unstructEvent.data,
+          search_term: sanitizeStoredSearchTerm(String(unstructEvent.data.search_term ?? "")),
+        },
+      };
+    }
   }
 
   const validatedContexts: SelfDescribingJson[] = [];
@@ -395,7 +440,8 @@ export async function processTP2Event(
       bad: makeBadRow(collectorIso, eventDate, "adapter_failures", null, [decodedCtx.error], raw),
     };
   }
-  if (decodedCtx.present && decodedCtx.value !== null) {
+  // A `cx`/`co` that decodes to null is a malformed envelope, not "no entities".
+  if (decodedCtx.present) {
     const ctxEnvelope = decodedCtx.value as Record<string, unknown>;
     if (
       !ctxEnvelope ||
@@ -440,8 +486,28 @@ export async function processTP2Event(
           ),
         };
       }
-      validatedContexts.push(item as SelfDescribingJson);
+      const entity = item as SelfDescribingJson;
+      validatedContexts.push({ schema: entity.schema, data: entity.data });
     }
+  }
+
+  const unstructEventJson = unstructEvent ? JSON.stringify(unstructEvent) : null;
+  const contextsJson = validatedContexts.length > 0 ? JSON.stringify(validatedContexts) : null;
+  if (
+    (unstructEventJson !== null && unstructEventJson.length > MAX_STORED_JSON_CHARS) ||
+    (contextsJson !== null && contextsJson.length > MAX_STORED_JSON_CHARS)
+  ) {
+    return {
+      ok: false,
+      bad: makeBadRow(
+        collectorIso,
+        eventDate,
+        "schema_violations",
+        schemaUri,
+        [`Self-describing event or entities exceed the stored size limit of ${MAX_STORED_JSON_CHARS} characters`],
+        raw
+      ),
+    };
   }
 
   const timestamps = computeDerivedTimestamp(ctx.collectorTstampMs, raw.dtm, raw.stm);
@@ -465,9 +531,13 @@ export async function processTP2Event(
     }
   }
 
+  // The page's tracker sends `sid`, a random id it keeps in memory only: it lasts for one page
+  // load and identifies nothing beyond it. Hashing it counts visits without cookies and without
+  // the IP address. Senders without a `sid` fall back to the request's seed (see buildEdgeContext).
+  const sessionSeed = raw.sid && UUID_REGEX.test(raw.sid) ? `sid:${raw.sid.toLowerCase()}` : ctx.clientIpHashSeed;
   const ephemeralSessionHash = await computeEphemeralSessionHash(
     derivedEventDate,
-    ctx.clientIpHashSeed,
+    sessionSeed,
     ctx.userAgent,
     ctx.sessionHashSalt || ""
   );
@@ -483,7 +553,7 @@ export async function processTP2Event(
 
   if (unstructEvent && eventVendor === "digital.hermann") {
     if (eventName === "cheatsheet_search") {
-      searchTerm = String(unstructEvent.data.search_term || "");
+      searchTerm = sanitizeStoredSearchTerm(String(unstructEvent.data.search_term || ""));
       searchResultCount = Number(unstructEvent.data.result_count ?? 0);
       searchIsZeroResult = unstructEvent.data.is_zero_result ? 1 : 0;
     } else if (eventName === "parameter_interaction") {
@@ -494,6 +564,23 @@ export async function processTP2Event(
         typeof unstructEvent.data.copied_field === "string"
           ? unstructEvent.data.copied_field
           : null;
+      if (
+        !KNOWN_PARAMETERS.has(interactionParameter) ||
+        !KNOWN_CATEGORIES.has(interactionCategory) ||
+        (interactionCopiedField !== null && !KNOWN_ROW_LABELS.has(interactionCopiedField))
+      ) {
+        return {
+          ok: false,
+          bad: makeBadRow(
+            collectorIso,
+            eventDate,
+            "enrichment_failures",
+            schemaUri,
+            ["parameter_interaction names a parameter, category or field that is not on the cheat sheet"],
+            raw
+          ),
+        };
+      }
     } else if (eventName === "bulk_action") {
       bulkAction = String(unstructEvent.data.action || "");
     }
@@ -543,8 +630,8 @@ export async function processTP2Event(
     ctx_view: ctxView,
     ctx_theme: ctxTheme,
     ctx_cheatsheet_version: ctxCheatsheetVersion,
-    unstruct_event_json: unstructEvent ? JSON.stringify(unstructEvent) : null,
-    contexts_json: validatedContexts.length > 0 ? JSON.stringify(validatedContexts) : null,
+    unstruct_event_json: unstructEventJson,
+    contexts_json: contextsJson,
   };
 
   return { ok: true, row };

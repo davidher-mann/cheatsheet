@@ -18,6 +18,12 @@ export default defineConfig({
     env: {
       DB: bindings.d1({ name: "snowplow-cheatsheet-db" }),
       ASSETS: bindings.assets(),
+      // Per client: 120 collector requests a minute. The page sends about 6 a minute while it is
+      // open (page pings) plus one per interaction.
+      COLLECTOR_RATE_LIMIT: bindings.rateLimit({
+        namespace: "1001",
+        simple: { limit: 120, period: 60 },
+      }),
     },
     triggers: [
       triggers.scheduled({ schedule: "0 * * * *" }),

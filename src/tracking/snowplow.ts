@@ -4,6 +4,7 @@ import {
     trackPageView,
     trackSelfDescribingEvent,
     addGlobalContexts,
+    setCustomUrl,
     BrowserPlugin,
     Payload,
 } from '@snowplow/browser-tracker';
@@ -22,6 +23,14 @@ const TRACKER_ID = 'spCheatsheet';
 export const COLLECTOR_PATH = '/t/v2';
 
 let initialized = false;
+// The tracker's session id of this page load, as seen on its last event. Kept in memory only.
+let sessionId: string | null = null;
+
+// The page keeps the visitor's search in the URL (?q=). Search terms are tracked sanitized, as
+// their own event, so the URL sent with every event is the page without query string and fragment.
+function pageUrlWithoutQuery(): string {
+    return `${window.location.origin}${window.location.pathname}`;
+}
 
 const currentContext: CheatsheetContextEntity = {
     cheatsheet_version: CHEATSHEET_VERSION,
@@ -64,6 +73,7 @@ function encodeBase64UrlJson(value: unknown): string {
 function createInspectorPlugin(): BrowserPlugin {
     return {
         afterTrack: (payload: Payload) => {
+            if (typeof payload.sid === 'string') sessionId = payload.sid;
             recordTP2Payload(payload as Record<string, unknown>, { source: 'tracker' });
         },
     };
@@ -107,8 +117,10 @@ export function initSnowplow(): void {
             encodeBase64: true,
             bufferSize: 1,
             maxPostBytes: 40000,
-            // Cookieless, privacy-first first-party tracking (no cookies, no localStorage IDs)
-            anonymousTracking: { withServerAnonymisation: true },
+            // Cookieless, privacy-first first-party tracking (no cookies, no localStorage IDs).
+            // withSessionTracking keeps a random session id in memory, because nothing is stored:
+            // it lasts for this page load and lets the collector count visits without cookies or IP.
+            anonymousTracking: { withServerAnonymisation: true, withSessionTracking: true },
             stateStorageStrategy: 'none',
             discoverRootDomain: false,
             contexts: {
@@ -158,6 +170,7 @@ export function trackRoutePageView(view: CheatsheetView, title?: string): void {
     }
     if (!initialized) return;
     try {
+        setCustomUrl(pageUrlWithoutQuery(), [TRACKER_ID]);
         trackPageView({ title }, [TRACKER_ID]);
     } catch {
         // Non-blocking telemetry
@@ -316,11 +329,14 @@ export async function fireLabEvent(kind: LabEventKind): Promise<LabEventResult> 
         tna: TRACKER_ID,
         aid: 'snowplow-cheatsheet',
         p: 'web',
-        url: typeof window !== 'undefined' ? window.location.href : 'https://cheatsheet.local/usage',
+        url: typeof window !== 'undefined' ? pageUrlWithoutQuery() : 'https://cheatsheet.local/usage',
         page: 'Snowplow Usage & Pipeline Lab',
         ue_px: encodeBase64UrlJson(ueEnvelope),
         cx: encodeBase64UrlJson(cxEnvelope),
     };
+
+    // Same visit as the tracker's own events, so a lab event doesn't count as another visitor.
+    if (sessionId) tp2Event.sid = sessionId;
 
     const batchPayload = {
         schema: 'iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4',
@@ -332,6 +348,7 @@ export async function fireLabEvent(kind: LabEventKind): Promise<LabEventResult> 
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json; charset=UTF-8',
+                'SP-Anonymous': '*',
                 'X-Snowplow-Debug': '1',
             },
             body: JSON.stringify(batchPayload),
