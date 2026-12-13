@@ -136,9 +136,10 @@ npm run build && npm --prefix worker run build
    ```
 2. Create the D1 database (once) and apply migrations:
    ```bash
-   npx --prefix worker cf d1 create --name snowplow-cheatsheet-db
+   (cd worker && npx cf d1 create --name snowplow-cheatsheet-db)
    npm --prefix worker run db:migrate:remote
    ```
+   Run `cf` from `worker/` (the npm scripts do): that is where it finds `cloudflare.config.ts` and the `accountId` pinned there. From anywhere else, a login that reaches more than one account has no account to use.
    `cf d1 migrations apply` takes a database ID, not a name. `db:migrate:remote` looks the ID up by the database's name; to skip the lookup, pass it: `npm --prefix worker run db:migrate:remote -- <DATABASE_ID>` (or set `D1_DATABASE_ID`). `db:migrate:local` uses the fixed ID that `worker/cloudflare.config.ts` gives the local database in development mode.
 3. Build the CRA frontend and deploy the Worker + Static Assets:
    ```bash

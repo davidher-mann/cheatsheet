@@ -7,7 +7,13 @@ const D1_DATABASE_NAME = "snowplow-cheatsheet-db";
 // A deployed Worker finds its database by name. scripts/migrate.mjs reads both constants.
 const LOCAL_D1_DATABASE_ID = "00000000-0000-4000-8000-000000000000";
 
+// The Cloudflare account the Worker and its database live in. The login reaches more than one
+// account, and cf refuses to pick one when it can't ask. Not a secret. CLOUDFLARE_ACCOUNT_ID
+// still takes precedence, but a deploy fails if the two differ.
+const ACCOUNT_ID = "718b76b5d127bd37c38d1c734b16f1f0";
+
 export default defineConfig(({ mode }) => ({
+  accountId: ACCOUNT_ID,
   worker: {
     name: "snowplow-cheatsheet",
     compatibilityDate: "2026-12-13",
