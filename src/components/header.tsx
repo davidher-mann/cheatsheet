@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ReactComponent as Logo } from '../images/logo.svg';
 import SearchBar from './searchBar';
 import { ExternalLinkIcon, GitHubIcon, MoonIcon, SunIcon } from './icons';
+import { trackBulkAction } from '../tracking/snowplow';
 import { Theme } from '../utils/theme';
 
 type Props = {
@@ -46,12 +47,21 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, them
                 <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} onPanelOpenChange={onSearchPanelOpenChange} />
             </div>
 
-            <nav className="flex items-center gap-1 justify-self-end" aria-label="External links">
+            <nav className="flex items-center gap-1 justify-self-end" aria-label="Links">
+                <Link
+                    to="/usage"
+                    onClick={() => trackBulkAction('open_usage_dashboard')}
+                    title="How this page is used, measured with Snowplow tracking"
+                    className="items-center hidden h-9 px-3 text-sm font-medium text-gray-600 rounded-lg sm:inline-flex hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
+                >
+                    Usage
+                </Link>
                 <a
                     href="https://docs.snowplow.io/docs/fundamentals/canonical-event/"
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Official Snowplow canonical event documentation"
+                    onClick={() => trackBulkAction('open_official_docs')}
                     className="items-center hidden h-9 gap-1.5 px-3 mr-1 text-sm font-medium text-gray-600 rounded-lg sm:inline-flex hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
                 >
                     Official docs
@@ -63,6 +73,7 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, them
                     rel="noopener noreferrer"
                     title="Source code on GitHub"
                     aria-label="Source code on GitHub"
+                    onClick={() => trackBulkAction('open_github')}
                     className={iconButton}
                 >
                     <GitHubIcon className="size-5" />

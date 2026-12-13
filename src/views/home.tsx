@@ -8,6 +8,12 @@ import docsCheck from '../modules/docs-check.json';
 import { OPERATORS, filterCheatsheet, isActiveSearch, parseQuery } from '../utils/filterCheatsheet';
 import { formatCheckDate } from '../utils/formatCheckDate';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
+import {
+    trackBulkAction,
+    trackCheatsheetSearch,
+    trackRoutePageView,
+    updateCheatsheetContext,
+} from '../tracking/snowplow';
 
 import Header from '../components/header';
 import Categories from '../components/categories';
@@ -20,6 +26,12 @@ const countParameters = (categories: Category[]) =>
     categories.reduce((sum, category) => sum + category.content.filter(subcategory => subcategory.table.length > 0).length, 0);
 
 const TOTAL_PARAMETERS = countParameters(json);
+
+const countCategories = (categories: Category[]) =>
+    categories.filter(category => category.content.some(subcategory => subcategory.table.length > 0)).length;
+
+// A search is tracked once the visitor has stopped typing for this long, not on every keystroke.
+const SEARCH_TRACK_DELAY_MS = 650;
 
 const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-200/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
@@ -47,7 +59,10 @@ const Home = () => {
     const [searchPanelOpen, setSearchPanelOpen] = useState(false);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
-    useEffect(() => applyTheme(theme), [theme]);
+    useEffect(() => {
+        applyTheme(theme);
+        updateCheatsheetContext({ theme });
+    }, [theme]);
 
     // Filtering redraws many elements, so short queries wait for a typing pause
     // instead of re-rendering on every keystroke. Operator queries wait too, including while the
@@ -92,7 +107,33 @@ const Home = () => {
     // While the search panel still offers a way to finish the search ("column:con" → contexts_…),
     // "No parameters match" would only report a half-typed name: hold it back until the panel closes.
     const awaitingPick = searchPanelOpen && searching && matches === 0;
-    const clearSearch = () => setInput('');
+    const clearSearch = () => {
+        setInput('');
+        trackBulkAction('clear_search');
+    };
+
+    // Usage tracking. The context entity sent with every event describes the page as it is now;
+    // it is set before the page view, and a search from the URL is already part of it.
+    const activeFilterLength = searching ? query.length : 0;
+    useEffect(() => {
+        updateCheatsheetContext({
+            view: 'cheatsheet',
+            active_filter_length: activeFilterLength,
+            visible_parameter_count: matches,
+        });
+    }, [activeFilterLength, matches]);
+
+    useEffect(() => {
+        trackRoutePageView('cheatsheet', 'Snowplow Tracker Protocol Cheat Sheet');
+    }, []);
+
+    // A half-typed operator ("column:con", while the panel still offers names) is not a search yet.
+    useEffect(() => {
+        if (!searching || awaitingPick) return;
+        const categories = countCategories(cheatsheet);
+        const timer = window.setTimeout(() => trackCheatsheetSearch(query, matches, categories), SEARCH_TRACK_DELAY_MS);
+        return () => window.clearTimeout(timer);
+    }, [query, searching, awaitingPick, matches, cheatsheet]);
     // A value picked from the suggestions is a finished search: show its result at once.
     const search = (text: string, immediate = false) => {
         setInput(text);
@@ -143,11 +184,11 @@ const Home = () => {
                             : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-700 dark:text-primary-300">*</span> required</span></>}
                     </p>
                     {matches > 0 && <div className="flex items-center gap-1 -mx-2.5 sm:mx-0 sm:-mr-2.5">
-                        <button type="button" onClick={() => dispatch('ui/expand')} className={toolbarButton}>
+                        <button type="button" onClick={() => { dispatch('ui/expand'); trackBulkAction('expand_all'); }} className={toolbarButton}>
                             <ExpandIcon className="size-4" />
                             Expand all
                         </button>
-                        <button type="button" onClick={() => dispatch('ui/collapse')} className={toolbarButton}>
+                        <button type="button" onClick={() => { dispatch('ui/collapse'); trackBulkAction('collapse_all'); }} className={toolbarButton}>
                             <CollapseIcon className="size-4" />
                             Collapse all
                         </button>

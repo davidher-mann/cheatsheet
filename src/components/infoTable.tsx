@@ -28,9 +28,11 @@ type Props = {
     query?: string;
     // Per row label, text to mark instead of `query` (used by "column:" searches).
     rowHighlights?: Record<string, string>;
+    // Told after a value was copied, with the row's raw label ("column_name:") and the value.
+    onCopyCell?: (rowLabel: string, value: string) => void;
 };
 
-const InfoTable = ({ table, query = '', rowHighlights = {} }: Props) => {
+const InfoTable = ({ table, query = '', rowHighlights = {}, onCopyCell }: Props) => {
     const [showToast, setShowToast] = useState(false);
     const [toastText, setToastText] = useState("");
     const [isError, setIsError] = useState(false);
@@ -55,6 +57,7 @@ const InfoTable = ({ table, query = '', rowHighlights = {} }: Props) => {
             await copyTextToClipboard(value);
             setCopiedRow(row);
             showMessage(`Copied "${preview(value)}" to clipboard`, false);
+            onCopyCell?.(row, value);
         } catch (err) {
             setCopiedRow(null);
             showMessage(`Failed to copy "${preview(value)}" to clipboard`, true);

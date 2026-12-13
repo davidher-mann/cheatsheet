@@ -20,3 +20,8 @@ export const applyTheme = (theme: Theme): void => {
         // Storage can be unavailable (private mode); the theme still applies for this visit.
     }
 };
+
+// The saved theme, for code outside the home page's theme state (the tracking context, /usage).
+export const getThemeName = (): Theme => getInitialTheme();
+
+export const isDarkMode = (): boolean => getInitialTheme() === 'dark';

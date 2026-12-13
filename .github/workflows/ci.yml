@@ -1,0 +1,55 @@
+name: CI & Snowplow Schema Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  frontend-and-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install frontend dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Run frontend tests
+        run: CI=true npm test -- --watchAll=false
+
+      - name: Build CRA frontend
+        run: npm run build
+
+      - name: Install Worker dependencies
+        run: npm --prefix worker ci
+
+      - name: Typecheck & test Cloudflare Worker TP2 pipeline
+        run: |
+          npm --prefix worker run typecheck
+          npm --prefix worker test
+
+      - name: Build Cloudflare Worker + Static Assets bundle
+        run: npm --prefix worker run build
+
+  snowplow-micro-schema-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Start official Snowplow Micro with local Iglu schemas
+        run: docker compose -f snowplow-micro/docker-compose.yml up -d
+
+      - name: Validate all custom Iglu schemas against Snowplow Micro
+        run: node scripts/verify-micro.mjs
+
+      - name: Tear down Snowplow Micro
+        if: always()
+        run: docker compose -f snowplow-micro/docker-compose.yml down

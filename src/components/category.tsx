@@ -33,7 +33,7 @@ const Category = ({ category, query = '' }: { category: CategoryModel; query?: s
       )}
       <div className="divide-y divide-gray-100 dark:divide-gray-800">
         {visible.map((subcategory: Subcategory) => (
-          <SubcategoryComponent key={subcategory.parameter} subcategory={subcategory} query={query} />
+          <SubcategoryComponent key={subcategory.parameter} categoryTitle={category.title} subcategory={subcategory} query={query} />
         ))}
       </div>
     </section>

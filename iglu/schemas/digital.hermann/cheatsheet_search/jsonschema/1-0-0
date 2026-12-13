@@ -1,0 +1,49 @@
+{
+  "$schema": "http://iglucentral.com/schemas/com.snowplowanalytics.self-desc/schema/jsonschema/1-0-0#",
+  "description": "Self-describing event fired when a visitor searches the Snowplow Tracker Protocol cheatsheet",
+  "self": {
+    "vendor": "digital.hermann",
+    "name": "cheatsheet_search",
+    "format": "jsonschema",
+    "version": "1-0-0"
+  },
+  "type": "object",
+  "properties": {
+    "search_term": {
+      "type": "string",
+      "description": "Sanitized, lowercased non-empty search token (truncated to 48 chars; PII-like queries redacted to '[redacted]')",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "query_length": {
+      "type": "integer",
+      "description": "Length of the visitor's search input",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "result_count": {
+      "type": "integer",
+      "description": "Total matching parameters shown after filtering",
+      "minimum": 0,
+      "maximum": 500
+    },
+    "matching_categories": {
+      "type": "integer",
+      "description": "Number of categories with at least one matching parameter",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "is_zero_result": {
+      "type": "boolean",
+      "description": "True when the query returned zero matching parameters"
+    }
+  },
+  "required": [
+    "search_term",
+    "query_length",
+    "result_count",
+    "matching_categories",
+    "is_zero_result"
+  ],
+  "additionalProperties": false
+}
