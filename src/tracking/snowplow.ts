@@ -384,6 +384,19 @@ export async function fireLabEvent(kind: LabEventKind): Promise<LabEventResult> 
             : undefined;
 
         const isCollectorJson = Boolean(body && typeof body.accepted === 'number' && typeof body.quarantined === 'number');
+        // The collector is there, but this browser has sent too many events in the last minute.
+        if (res.status === 429) {
+            const detail = 'The collector is rate limiting this browser (HTTP 429). Wait a minute and try again. Event captured in the local TP2 Inspector below.';
+            recordTP2Payload(tp2Event, { source: 'lab', labKind: kind, labStatus: 'offline', labDetail: detail });
+            return {
+                kind,
+                ok: false,
+                // Not processed by the collector: shown like an unreachable collector, with its own text.
+                offline: true,
+                status: res.status,
+                summary: detail,
+            };
+        }
         if (!res.ok || !isCollectorJson) {
             const detail = `Local dev server returned HTTP ${res.status} without the Cloudflare Worker collector attached. Event captured in the local TP2 Inspector below.`;
             recordTP2Payload(tp2Event, { source: 'lab', labKind: kind, labStatus: 'offline', labDetail: detail });

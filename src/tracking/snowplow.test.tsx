@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
     getCheatsheetContextSnapshot,
@@ -208,6 +208,27 @@ describe('Snowplow tracking helpers & /usage UI components', () => {
         }
     });
 
+    test('PipelineLab says so when the collector rate limits the lab event', async () => {
+        const originalFetch = global.fetch;
+        const onEventSent = jest.fn();
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: false,
+            status: 429,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({ accepted: 0, quarantined: 0, error: 'Too many requests' }),
+        }) as unknown as typeof fetch;
+
+        try {
+            render(<PipelineLab onEventSent={onEventSent} />);
+            fireEvent.click(screen.getByText(/1\. Fire Valid TP2 Event/i));
+            expect(await screen.findByText(/rate limiting this browser/i)).toBeInTheDocument();
+            expect(screen.queryByText(/Local dev server/i)).not.toBeInTheDocument();
+            expect(onEventSent).not.toHaveBeenCalled();
+        } finally {
+            global.fetch = originalFetch;
+        }
+    });
+
     test('ProtocolInspector renders events, updates aria-pressed on selection, and clears log', () => {
         const ev1 = recordTP2Payload({ e: 'pv', eid: 'ev-1', url: 'https://cheatsheet.local/' });
         const ev2 = recordTP2Payload({ e: 'pp', eid: 'ev-2', url: 'https://cheatsheet.local/usage' });
@@ -277,6 +298,53 @@ describe('Snowplow tracking helpers & /usage UI components', () => {
                 expect(btn7).toHaveAttribute('aria-pressed', 'true');
             });
         } finally {
+            global.fetch = originalFetch;
+        }
+    });
+
+    test('the delayed refresh after a lab event asks for the timeframe that is selected then', async () => {
+        const originalFetch = global.fetch;
+        const overviewUrls: string[] = [];
+        global.fetch = jest.fn((input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('/api/usage/overview')) {
+                overviewUrls.push(url);
+                return Promise.reject(new Error('offline'));
+            }
+            // The collector accepts the lab event.
+            return Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: new Headers({ 'content-type': 'application/json' }),
+                json: async () => ({ accepted: 1, quarantined: 0 }),
+            });
+        }) as unknown as typeof fetch;
+
+        jest.useFakeTimers();
+        try {
+            render(
+                <MemoryRouter initialEntries={['/usage']}>
+                    <Usage />
+                </MemoryRouter>
+            );
+            await act(async () => {});
+
+            fireEvent.click(screen.getByText(/1\. Fire Valid TP2 Event/i));
+            await act(async () => {});
+            await act(async () => {});
+            expect(overviewUrls.some(url => url.includes('days=30') && url.includes('fresh=1'))).toBe(true);
+
+            // The visitor switches the timeframe before the delayed refresh runs.
+            fireEvent.click(screen.getByRole('button', { name: '7d' }));
+            await act(async () => {});
+            overviewUrls.length = 0;
+            await act(async () => { jest.advanceTimersByTime(6000); });
+
+            expect(overviewUrls).toHaveLength(1);
+            expect(overviewUrls[0]).toContain('days=7');
+            expect(overviewUrls[0]).toContain('fresh=1');
+        } finally {
+            jest.useRealTimers();
             global.fetch = originalFetch;
         }
     });

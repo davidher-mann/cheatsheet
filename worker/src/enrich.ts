@@ -1,6 +1,6 @@
-import { ALLOWED_APP_ID, decodeBase64UrlUtf8, safeSchemaKey, stripUrlQuery } from "./tp2.ts";
-import { parseIgluUri, validateSelfDescribingJson } from "./iglu.ts";
-import { KNOWN_CATEGORIES, KNOWN_PARAMETERS, KNOWN_ROW_LABELS } from "./vocabulary.ts";
+import { ALLOWED_APP_ID, decodeBase64UrlUtf8, stripUrlQuery } from "./tp2.ts";
+import { parseIgluUri, publishableSchemaKey, validateSelfDescribingJson } from "./iglu.ts";
+import { KNOWN_CATEGORIES, KNOWN_PARAMETERS, KNOWN_PATHS, KNOWN_ROW_LABELS } from "./vocabulary.ts";
 import type { AtomicEventRow, BadEventRow, SelfDescribingJson } from "./types.ts";
 
 export { ALLOWED_APP_ID };
@@ -8,6 +8,10 @@ export { ALLOWED_APP_ID };
 // sends is a few hundred characters; the cap keeps one request from filling the database.
 export const MAX_STORED_JSON_CHARS = 4096;
 export const REDACTED_SEARCH_TERM = "[redacted]";
+// One bad event keeps at most this many error messages: a payload with thousands of unknown
+// properties would otherwise store thousands of them.
+export const MAX_STORED_ERRORS = 20;
+const MAX_ERROR_CHARS = 240;
 const ALLOWED_EVENT_TYPES = new Set(["pv", "pp", "ue", "se", "tr", "ti"]);
 const COLLECTOR_VERSION = "cf-worker-tp2-1.0.0";
 const ETL_VERSION = "cf-edge-enrich-iglu-1.0.0";
@@ -197,9 +201,12 @@ export function parseReferer(
   }
 }
 
-// The path is listed on the public dashboard ("Viewed /usage"): only short, plain paths are kept.
+// The path is listed on the public dashboard ("Viewed /usage"): only the site's own pages are
+// kept by name. Every other path (the 404 page is tracked too) becomes one fixed label.
+export const OTHER_PATH = "/(other)";
 function safePath(path: string): string {
-  return /^\/[A-Za-z0-9/_.~-]{0,63}$/.test(path) ? path : "/(other)";
+  const normalized = path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
+  return KNOWN_PATHS.has(normalized) ? normalized : OTHER_PATH;
 }
 
 export function extractUrlPath(rawUrl: string | undefined): string | null {
@@ -269,14 +276,18 @@ export function makeBadRow(
     // The page URL carries the visitor's search (?q=) and a referrer can carry anything.
     sanitized[k] = k === "url" || k === "refr" ? stripUrlQuery(v) : v;
   }
+  const storedErrors = errors.slice(0, MAX_STORED_ERRORS).map((error) => error.slice(0, MAX_ERROR_CHARS));
+  if (errors.length > MAX_STORED_ERRORS) {
+    storedErrors.push(`… and ${errors.length - MAX_STORED_ERRORS} more errors`);
+  }
   return {
     id: crypto.randomUUID(),
     collector_tstamp: collectorIso,
     event_date: eventDate,
     failure_type: failureType,
-    schema_key: safeSchemaKey(schemaKey),
-    error_summary: (errors[0] || "Unknown validation error").slice(0, 240),
-    errors_json: JSON.stringify(errors),
+    schema_key: publishableSchemaKey(schemaKey),
+    error_summary: (errors[0] || "Unknown validation error").slice(0, MAX_ERROR_CHARS),
+    errors_json: JSON.stringify(storedErrors),
     raw_payload_snippet: JSON.stringify(sanitized).slice(0, 900),
   };
 }

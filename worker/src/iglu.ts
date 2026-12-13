@@ -9,6 +9,26 @@ import type { ParsedIgluUri, SelfDescribingJson } from "./types.ts";
 const IGLU_URI_REGEX =
   /^iglu:([a-zA-Z0-9._-]+)\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\/([1-9][0-9]*)-(0|[1-9][0-9]*)-(0|[1-9][0-9]*)$/;
 
+export const UNREGISTERED_SCHEMA_KEY = "(unregistered schema)";
+
+// The envelope schemas the tracker itself uses around events and entities.
+const ENVELOPE_SCHEMAS: ReadonlySet<string> = new Set([
+  "iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4",
+  "iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0",
+  "iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0",
+]);
+
+/**
+ * The schema key kept with a bad event, which the public dashboard lists. A sender can name any
+ * schema, so only schemas this collector knows are kept by name; anything else becomes one fixed
+ * label. That also keeps the list of schemas on the dashboard short.
+ */
+export function publishableSchemaKey(schema: string | null | undefined): string | null {
+  if (typeof schema !== "string" || schema.length === 0) return null;
+  if (Object.hasOwn(IGLU_SCHEMA_REGISTRY, schema) || ENVELOPE_SCHEMAS.has(schema)) return schema;
+  return UNREGISTERED_SCHEMA_KEY;
+}
+
 // Longest schema URI the collector accepts; real ones are far shorter.
 export const MAX_IGLU_URI_LENGTH = 200;
 
@@ -150,7 +170,7 @@ export function validateSelfDescribingJson(
     return {
       valid: false,
       parsedUri,
-      errors: [`${record.schema}: only 'schema' and 'data' are allowed on a self-describing payload`],
+      errors: ["Only 'schema' and 'data' are allowed on a self-describing payload"],
     };
   }
 
@@ -162,7 +182,7 @@ export function validateSelfDescribingJson(
     return {
       valid: false,
       parsedUri,
-      errors: [`Schema resolution failure: ${record.schema} not found in Iglu registry`],
+      errors: ["Schema resolution failure: the schema is not in the Iglu registry"],
     };
   }
 
@@ -196,17 +216,24 @@ export function validateSelfDescribingJson(
     }
   }
 
+  // Undeclared properties are counted, not named: their names are the sender's text.
+  let additionalProperties = 0;
   for (const [key, value] of Object.entries(data)) {
     // Own properties only: without this, a property named "toString" or "constructor" would find
     // Object.prototype's function, count as declared, and slip past additionalProperties: false.
     const spec = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
     if (!spec) {
       if (schema.additionalProperties === false) {
-        errors.push(`$.${safeKey(key)}: additional property not allowed by ${parsedUri.name}/${parsedUri.version}`);
+        additionalProperties += 1;
       }
       continue;
     }
     errors.push(...validateProperty(key, value, spec));
+  }
+  if (additionalProperties > 0) {
+    errors.push(
+      `${additionalProperties} additional ${additionalProperties === 1 ? "property" : "properties"} not allowed by ${parsedUri.name}/${parsedUri.version}`
+    );
   }
 
   return {

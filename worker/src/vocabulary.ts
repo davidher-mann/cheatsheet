@@ -22,3 +22,6 @@ export const KNOWN_ROW_LABELS: ReadonlySet<string> = new Set(
     category.content.flatMap((entry) => entry.table.map((row) => row[0].replace(/:\s*$/, "")))
   )
 );
+
+// The pages the site has (src/views/app.tsx). Page paths are listed on the dashboard by name.
+export const KNOWN_PATHS: ReadonlySet<string> = new Set(["/", "/decode", "/usage"]);

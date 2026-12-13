@@ -3,6 +3,7 @@ import { makeBadRow, processTP2Event, type EdgeRequestContext } from "./enrich.t
 import { runHourlyRollupAndRetention } from "./rollup.ts";
 import { persistEvents } from "./storage.ts";
 import { MAX_PAYLOAD_BYTES, parseTP2GetQuery, parseTP2PostBody } from "./tp2.ts";
+import { publishableSchemaKey } from "./iglu.ts";
 import type { AtomicEventRow, BadEventRow, Env } from "./types.ts";
 
 // 1x1 transparent GIF for Snowplow GET /i pixel compatibility
@@ -229,7 +230,7 @@ async function handleCollectorPost(
       collector_tstamp: collectorIso,
       event_date: eventDate,
       failure_type: "adapter_failures",
-      schema_key: parsed.schemaKey,
+      schema_key: publishableSchemaKey(parsed.schemaKey),
       error_summary: parsed.error,
       errors_json: JSON.stringify([parsed.error]),
       raw_payload_snippet: parsed.snippet,

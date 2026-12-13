@@ -18,13 +18,36 @@ export function stripUrlQuery(url: string): string {
 }
 
 const PAYLOAD_DATA_SCHEMA_REGEX =
-  /^iglu:com\.snowplowanalytics\.snowplow\/payload_data\/jsonschema\/1-0-(0|[1-9][0-9]*)$/;
+  /^iglu:com\.snowplowanalytics\.snowplow\/payload_data\/jsonschema\/1-0-(0|[1-9][0-9]{0,2})$/;
 
 export function sanitizeRawSnippet(rawText: string, maxLength: number = 600): string {
   return rawText
     .replace(/"ip"\s*:\s*(?:"(?:\\.|[^"\\])*"|[^,}\]\s]+)/gi, '"ip":"[stripped]"')
-    .replace(/(https?:\/\/[^\s"'\\?#]+)[?#][^\s"'\\]*/gi, "$1")
+    // From "?" or "#" to the end of the JSON string it is in: also for URLs with spaces,
+    // escaped slashes or no scheme. A snippet is for debugging; losing "?" in other text is fine.
+    .replace(/[?#](?:\\.|[^"\\])*/g, "")
     .slice(0, maxLength);
+}
+
+/**
+ * The snippet kept with a bad event when the body was valid JSON: built from the parsed values,
+ * so no encoding of a URL (escaped slashes, \u escapes) gets a query string past the cut.
+ */
+function snippetFromParsed(parsed: Record<string, unknown>, maxLength: number = 600): string {
+  const cleanEvent = (event: unknown): unknown => {
+    if (!event || typeof event !== "object" || Array.isArray(event)) return typeof event;
+    const clean: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(event as Record<string, unknown>)) {
+      if (key.toLowerCase() === "ip") continue;
+      clean[key] = (key === "url" || key === "refr") && typeof value === "string" ? stripUrlQuery(value) : value;
+    }
+    return clean;
+  };
+  const data = Array.isArray(parsed.data) ? parsed.data.slice(0, 3).map(cleanEvent) : typeof parsed.data;
+  return JSON.stringify({ schema: safeSchemaKey(typeof parsed.schema === "string" ? parsed.schema : null), data }).slice(
+    0,
+    maxLength
+  );
 }
 
 export interface TP2ParseResult {
@@ -82,7 +105,7 @@ export function coerceEventMap(raw: unknown): Record<string, string> | null {
 }
 
 export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFailure {
-  const snippet = sanitizeRawSnippet(rawText, 600);
+  let snippet = sanitizeRawSnippet(rawText, 600);
   if (rawText.length === 0) {
     return {
       ok: false,
@@ -127,6 +150,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
 
   const envelope = parsed as Record<string, unknown>;
   const attributable = isAttributable(parsed);
+  snippet = snippetFromParsed(envelope);
   const schema = typeof envelope.schema === "string" ? envelope.schema : null;
   if (!schema || !PAYLOAD_DATA_SCHEMA_REGEX.test(schema)) {
     return {
@@ -142,7 +166,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
     return {
       ok: false,
       error: "TP2 payload_data.data must be a non-empty array of event maps",
-      schemaKey: schema,
+      schemaKey: safeSchemaKey(schema),
       snippet,
       attributable,
     };
@@ -152,7 +176,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
     return {
       ok: false,
       error: `Batch size ${envelope.data.length} exceeds max ${MAX_BATCH_EVENTS} events per request`,
-      schemaKey: schema,
+      schemaKey: safeSchemaKey(schema),
       snippet,
       attributable,
     };
@@ -165,7 +189,7 @@ export function parseTP2PostBody(rawText: string): TP2ParseResult | TP2ParseFail
       return {
         ok: false,
         error: `payload_data.data[${i}] is not a valid key/value event object`,
-        schemaKey: schema,
+        schemaKey: safeSchemaKey(schema),
         snippet,
         attributable,
       };

@@ -270,6 +270,8 @@ export async function queryUsageOverview(
       WHERE event_date >= ?
         AND schema_key IS NOT NULL
       GROUP BY schema_key
+      ORDER BY cnt DESC
+      LIMIT 50
     `).bind(cutoffDate).all<SchemaBadRow>(),
 
     db.prepare(`

@@ -10,16 +10,17 @@ import {
   computeDerivedTimestamp,
   computeEphemeralSessionHash,
   extractUrlPath,
+  makeBadRow,
   parseReferer,
   parseUserAgent,
   processTP2Event,
   sanitizeStoredSearchTerm,
 } from "../src/enrich.ts";
-import { parseIgluUri, validateSelfDescribingJson } from "../src/iglu.ts";
+import { UNREGISTERED_SCHEMA_KEY, parseIgluUri, publishableSchemaKey, validateSelfDescribingJson } from "../src/iglu.ts";
 import worker from "../src/index.ts";
 import { runHourlyRollupAndRetention } from "../src/rollup.ts";
 import { CUSTOM_SCHEMA_URIS, IGLU_SCHEMA_REGISTRY } from "../src/schemaRegistry.ts";
-import { MAX_PAYLOAD_BYTES, parseTP2PostBody } from "../src/tp2.ts";
+import { MAX_PAYLOAD_BYTES, parseTP2PostBody, sanitizeRawSnippet } from "../src/tp2.ts";
 import type { Env, UsageOverviewResponse } from "../src/types.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1076,6 +1077,9 @@ test("search terms and paths are sanitized again by the collector", async () => 
   assert.equal(extractUrlPath(`${SITE}/usage?q=secret#frag`), "/usage");
   assert.equal(extractUrlPath(`${SITE}/`), "/");
   assert.equal(extractUrlPath(`${SITE}/some free text here`), "/(other)");
+  assert.equal(extractUrlPath(`${SITE}/decode`), "/decode");
+  assert.equal(extractUrlPath(`${SITE}/usage/`), "/usage");
+  assert.equal(extractUrlPath(`${SITE}/visit-evil.example`), "/(other)");
   assert.equal(extractUrlPath(`${SITE}/${"a".repeat(200)}`), "/(other)");
 
   // An unsanitized term posted straight to the collector is redacted in the column and in the stored JSON.
@@ -1326,4 +1330,134 @@ test("a page view of the decode page is accepted with its view in the context", 
   );
   assert.equal(outcome.ok, true);
   if (outcome.ok) assert.equal(outcome.row.page_urlpath, "/decode");
+});
+
+test("an oversized batch cannot carry a long schema key or a query string into bad_events", async () => {
+  const { db, raw } = createSqliteD1();
+  const env = createTestEnv(db);
+  const events = Array.from({ length: 26 }, () => ({
+    e: "pv",
+    aid: "snowplow-cheatsheet",
+    url: `${SITE}/?q=secret-search`,
+    refr: "https:\\/\\/intranet.example\\/doc?token=abc",
+  }));
+
+  // The version part of payload_data may not be used to carry text: the row is kept without it.
+  const longVersion = await worker.fetch(
+    new Request(`${SITE}/t/v2`, {
+      method: "POST",
+      body: JSON.stringify({ schema: `${PAYLOAD_DATA.slice(0, -1)}${"9".repeat(5000)}`, data: events }),
+    }),
+    env,
+    dummyCtx
+  );
+  assert.equal(longVersion.status, 200);
+  const first = raw.prepare("SELECT schema_key, raw_payload_snippet FROM bad_events").get() as {
+    schema_key: string | null;
+    raw_payload_snippet: string;
+  };
+  assert.equal(first.schema_key, null, "an over-long schema is not kept as schema key");
+  assert.ok(first.raw_payload_snippet.length <= 600);
+
+  // A real payload_data schema with too many events: quarantined with the short schema key,
+  // and the snippet is built from the parsed values, so no URL encoding hides a query string.
+  const body = JSON.stringify({ schema: PAYLOAD_DATA, data: events }).replace(/\//g, "\\/");
+  const tooMany = await worker.fetch(new Request(`${SITE}/t/v2`, { method: "POST", body }), env, dummyCtx);
+  assert.equal(tooMany.status, 200);
+  const rows = raw.prepare("SELECT schema_key, raw_payload_snippet FROM bad_events").all() as Array<{
+    schema_key: string | null;
+    raw_payload_snippet: string;
+  }>;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].schema_key, PAYLOAD_DATA);
+  for (const row of rows) {
+    assert.ok((row.schema_key ?? "").length <= 200);
+    assert.ok(!row.raw_payload_snippet.includes("secret-search"));
+    assert.ok(!row.raw_payload_snippet.includes("token=abc"));
+  }
+
+  const overview = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  assert.ok((await overview.text()).length < 20_000, "the public answer stays small");
+});
+
+test("raw snippets lose query strings whatever the URL looks like", () => {
+  for (const text of [
+    '{"url":"https://host/?q=a b secret"}',
+    '{"url":"https:\\/\\/host\\/?q=secret"}',
+    '{"url":"/path?q=secret"}',
+    '{"url":"https://host/#secret"}',
+    '{"url":"https://host/?q=a\\"b secret"}',
+  ]) {
+    assert.ok(!sanitizeRawSnippet(text).includes("secret"), text);
+  }
+  assert.equal(sanitizeRawSnippet('{"e":"pv","page":"Title"}'), '{"e":"pv","page":"Title"}');
+});
+
+test("a bad event keeps a bounded list of errors, and undeclared properties are counted, not named", async () => {
+  const many = Array.from({ length: 3000 }, (_, i) => `error ${i} ${"x".repeat(500)}`);
+  const row = makeBadRow(new Date().toISOString(), "2026-12-13", "schema_violations", null, many, {});
+  const stored = JSON.parse(row.errors_json) as string[];
+  assert.equal(stored.length, 21);
+  assert.ok(stored[20].includes("2980 more"));
+  assert.ok(stored.every((error) => error.length <= 240));
+
+  // Thousands of undeclared properties are one error, without their names.
+  const data: Record<string, unknown> = { action: "expand_all" };
+  for (let i = 0; i < 3000; i += 1) data[`visit_evil_example_${i}`] = 0;
+  const result = validateSelfDescribingJson(
+    { schema: "iglu:digital.hermann/bulk_action/jsonschema/1-0-0", data },
+    "event"
+  );
+  assert.equal(result.valid, false);
+  assert.deepEqual(result.errors, ["3000 additional properties not allowed by bulk_action/1-0-0"]);
+});
+
+test("the dashboard names only schemas the collector knows and pages the site has", async () => {
+  const { db, raw } = createSqliteD1();
+  const env = createTestEnv(db);
+  const custom = "iglu:buy.cheap-stuff.example/visit_now/jsonschema/1-0-0";
+
+  assert.equal(publishableSchemaKey("iglu:digital.hermann/bulk_action/jsonschema/1-0-0"), "iglu:digital.hermann/bulk_action/jsonschema/1-0-0");
+  assert.equal(publishableSchemaKey(PAYLOAD_DATA), PAYLOAD_DATA);
+  assert.equal(publishableSchemaKey(custom), UNREGISTERED_SCHEMA_KEY);
+  assert.equal(publishableSchemaKey("constructor"), UNREGISTERED_SCHEMA_KEY);
+  assert.equal(publishableSchemaKey(null), null);
+
+  // An unregistered schema as event, as entity, and as envelope of the whole batch.
+  const res = await postBatch(env, [
+    ueEvent(custom, { anything: 1 }),
+    { e: "pv", aid: "snowplow-cheatsheet", cx: b64url({ schema: CONTEXTS, data: [{ schema: custom, data: {} }] }) },
+    { e: "pv", aid: "snowplow-cheatsheet", url: `${SITE}/visit-evil.example` },
+    { e: "pv", aid: "snowplow-cheatsheet", url: `${SITE}/usage/` },
+  ]);
+  assert.equal(res.status, 200);
+  const envelope = await worker.fetch(
+    new Request(`${SITE}/t/v2`, {
+      method: "POST",
+      body: JSON.stringify({ schema: custom, data: [{ e: "pv", aid: "snowplow-cheatsheet" }] }),
+    }),
+    env,
+    dummyCtx
+  );
+  assert.equal(envelope.status, 200);
+
+  const bad = raw.prepare("SELECT schema_key, error_summary FROM bad_events").all() as Array<{
+    schema_key: string | null;
+    error_summary: string;
+  }>;
+  assert.equal(bad.length, 3);
+  for (const row of bad) {
+    assert.equal(row.schema_key, UNREGISTERED_SCHEMA_KEY);
+    assert.ok(!row.error_summary.includes("cheap-stuff"));
+  }
+  const paths = (raw.prepare("SELECT page_urlpath FROM atomic_events ORDER BY page_urlpath").all() as Array<{
+    page_urlpath: string;
+  }>).map((row) => row.page_urlpath);
+  assert.deepEqual(paths, ["/(other)", "/usage"]);
+
+  const overview = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  const text = await overview.text();
+  assert.ok(!text.includes("cheap-stuff"));
+  assert.ok(!text.includes("evil.example"));
+  assert.ok(text.includes(UNREGISTERED_SCHEMA_KEY));
 });

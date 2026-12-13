@@ -229,6 +229,9 @@ const Usage = () => {
     const requestSeqRef = useRef<number>(0);
     const abortControllerRef = useRef<AbortController | null>(null);
     const followUpTimerRef = useRef<number | null>(null);
+    // The timeframe as it is when a delayed refresh runs, not as it was when the refresh was planned.
+    const windowDaysRef = useRef<number>(windowDays);
+    windowDaysRef.current = windowDays;
 
     useEffect(() => {
         isMountedRef.current = true;
@@ -299,7 +302,7 @@ const Usage = () => {
         if (followUpTimerRef.current !== null) window.clearTimeout(followUpTimerRef.current);
         followUpTimerRef.current = window.setTimeout(() => {
             followUpTimerRef.current = null;
-            fetchOverview(windowDays, true);
+            fetchOverview(windowDaysRef.current, true);
         }, FRESH_FOLLOW_UP_MS);
     }, [fetchOverview, windowDays]);
 
