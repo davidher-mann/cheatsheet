@@ -95,6 +95,24 @@ describe('Home usage tracking', () => {
             .toEqual(['expand_all', 'collapse_all', 'clear_search']);
     });
 
+    test('a pasted tracker request is never tracked: not as a search, not when handed to the decoder', () => {
+        renderHome();
+        const request = 'https://collector.example.com/i?e=pv&aid=example-web&duid=85094061-f702-4b62-a46d-20f7226b4741';
+        type(request);
+        act(() => { jest.advanceTimersByTime(5000); });
+        expect(trackCheatsheetSearch).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: /Decode this request/ }));
+        act(() => { jest.advanceTimersByTime(5000); });
+        expect(trackCheatsheetSearch).not.toHaveBeenCalled();
+        // Handing the request over empties the field, but the visitor did not clear a search.
+        expect(trackBulkAction).not.toHaveBeenCalledWith('clear_search');
+        const tracked = JSON.stringify([trackBulkAction, trackParameterInteraction, updateCheatsheetContext]
+            .flatMap(fn => (fn as jest.Mock).mock.calls));
+        expect(tracked).not.toContain('collector.example.com');
+        expect(tracked).not.toContain('85094061');
+    });
+
     test('the header links are tracked as bulk actions', () => {
         renderHome();
         fireEvent.click(screen.getByRole('link', { name: 'Usage' }));

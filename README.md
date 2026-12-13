@@ -39,7 +39,7 @@ npm run build
 `public/_headers` lets any site fetch them (CORS).
 
 ### Iglu Central vendors
-`/decode` offers **Show schema** only for vendors that have schemas in Iglu Central, listed in `src/modules/iglu-central-vendors.json`. To refresh the list, run `yarn update-iglu-vendors` and commit the file.
+`/decode` offers **Show schema** only for vendors that have schemas in Iglu Central, listed in `src/modules/iglu-central-vendors.json`. To refresh the list, run `npm run update-iglu-vendors` and commit the file.
 
 ### Link preview image
 `public/og-image.png` is the image shown when the site's URL is shared (`og:image` and `twitter:image` in `public/index.html`). It is a screenshot of `public/og-image.html`, taken with a 1200 × 630 viewport. After changing that page, take the screenshot again.
@@ -74,7 +74,8 @@ CI / Local Verification (GitHub Actions + Docker Compose)
 `/usage` and `/api/usage/overview` are public, and anyone can post events to the collector. The collector therefore decides what may appear there:
 
 - **Visits, not people.** The tracker keeps a random session id in memory (no cookie, no storage): it lasts for one page load. The collector stores only a salted hash of it, so "Daily visits" counts page loads. The IP address is never stored; it is used once per request as the key of the rate limiter.
-- **No query strings.** The page keeps the search in `?q=`. The tracker sends the page URL without query string and fragment, and the collector cuts them again from `url` and `refr` before a bad event is stored.
+- **No query strings.** The page keeps the search in `?q=`. The tracker sends page URL and referrer without query string and fragment, and the collector cuts them again from `url` and `refr` before a bad event is stored.
+- **Nothing from `/decode`.** Opening the page is tracked as a page view; what is pasted or decoded there is not tracked in any form. A request pasted into the search is never treated as a search.
 - **Search terms** are sanitized in the browser and again by the collector: anything that looks like an e-mail, a URL or a long number, or uses characters a search of the cheat sheet doesn't need, becomes `[redacted]`.
 - **Parameter, category and copied field** must name something that is on the cheat sheet (`src/modules/cheatsheet.json`); otherwise the event is quarantined.
 - **Bad events** are published with their failure type, schema and error only. The raw payload stays in D1 for debugging. Validation errors don't repeat what the sender wrote.

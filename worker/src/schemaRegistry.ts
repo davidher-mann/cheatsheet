@@ -182,7 +182,7 @@ export const IGLU_SCHEMA_REGISTRY: Record<string, IgluJsonSchema> = {
       view: {
         type: "string",
         description: "Current application route view",
-        enum: ["cheatsheet", "usage", "not_found"],
+        enum: ["cheatsheet", "decode", "usage", "not_found"],
       },
       active_filter_length: {
         type: "integer",

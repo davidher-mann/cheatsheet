@@ -1299,3 +1299,31 @@ test("a fresh overview is never cached by the browser; the default one still is"
   const crossSite = await get("?days=7&fresh=1", { Origin: "https://evil.example" });
   assert.equal(crossSite.headers.get("Cache-Control"), "public, max-age=30, s-maxage=30");
 });
+
+test("a page view of the decode page is accepted with its view in the context", async () => {
+  const outcome = await processTP2Event(
+    {
+      e: "pv",
+      aid: "snowplow-cheatsheet",
+      url: `${SITE}/decode`,
+      cx: b64url({
+        schema: CONTEXTS,
+        data: [
+          {
+            schema: "iglu:digital.hermann/cheatsheet_context/jsonschema/1-0-0",
+            data: {
+              cheatsheet_version: "1.0.0",
+              theme: "dark",
+              view: "decode",
+              active_filter_length: 0,
+              visible_parameter_count: 0,
+            },
+          },
+        ],
+      }),
+    },
+    makeEdgeCtx()
+  );
+  assert.equal(outcome.ok, true);
+  if (outcome.ok) assert.equal(outcome.row.page_urlpath, "/decode");
+});

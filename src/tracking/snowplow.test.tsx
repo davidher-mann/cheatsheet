@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import {
     getCheatsheetContextSnapshot,
     sanitizeSearchTerm,
+    stripUrlQuery,
     trackRoutePageView,
     updateCheatsheetContext,
 } from './snowplow';
@@ -35,6 +36,13 @@ describe('Snowplow tracking helpers & /usage UI components', () => {
         expect(sanitizeSearchTerm('lookup http://internal.corp/secret now')).toBe('[redacted]');
         expect(sanitizeSearchTerm('123456789012')).toBe('[redacted]');
         expect(sanitizeSearchTerm('a'.repeat(80))).toHaveLength(48);
+    });
+
+    test('stripUrlQuery cuts query string and fragment, and leaves other URLs alone', () => {
+        expect(stripUrlQuery('https://site.example/?q=jane@mail.example')).toBe('https://site.example/');
+        expect(stripUrlQuery('https://site.example/decode#top')).toBe('https://site.example/decode');
+        expect(stripUrlQuery('https://site.example/usage')).toBe('https://site.example/usage');
+        expect(stripUrlQuery('')).toBe('');
     });
 
     test('trackRoutePageView resets cheatsheet_context filter state on non-home routes', () => {

@@ -28,6 +28,7 @@
       "description": "Current application route view",
       "enum": [
         "cheatsheet",
+        "decode",
         "usage",
         "not_found"
       ]

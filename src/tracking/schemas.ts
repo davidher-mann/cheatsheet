@@ -46,7 +46,7 @@ export const SCHEMA_CATALOG: SchemaCatalogEntry[] = [
     },
 ];
 
-export type CheatsheetView = 'cheatsheet' | 'usage' | 'not_found';
+export type CheatsheetView = 'cheatsheet' | 'decode' | 'usage' | 'not_found';
 export type CheatsheetTheme = 'dark' | 'light';
 export type ParameterAction = 'expand' | 'collapse' | 'copy_value' | 'doc_click';
 export type BulkActionType =

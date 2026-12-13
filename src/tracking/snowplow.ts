@@ -32,6 +32,30 @@ function pageUrlWithoutQuery(): string {
     return `${window.location.origin}${window.location.pathname}`;
 }
 
+export function stripUrlQuery(url: string): string {
+    const cut = url.search(/[?#]/);
+    return cut === -1 ? url : url.slice(0, cut);
+}
+
+/**
+ * Cuts query string and fragment from the page URL and the referrer of every event before it is
+ * sent. setCustomUrl covers the page URL, but not the referrer: after a URL change inside the page
+ * the tracker reports the previous address as referrer, and that address holds the search (?q=).
+ */
+function createUrlPrivacyPlugin(): BrowserPlugin {
+    return {
+        beforeTrack: (payloadBuilder) => {
+            const payload = payloadBuilder.getPayload();
+            for (const key of ['url', 'refr']) {
+                const value = payload[key];
+                if (typeof value === 'string' && /[?#]/.test(value)) {
+                    payloadBuilder.add(key, stripUrlQuery(value));
+                }
+            }
+        },
+    };
+}
+
 const currentContext: CheatsheetContextEntity = {
     cheatsheet_version: CHEATSHEET_VERSION,
     theme: 'dark',
@@ -126,7 +150,7 @@ export function initSnowplow(): void {
             contexts: {
                 webPage: true,
             },
-            plugins: [createInspectorPlugin()],
+            plugins: [createUrlPrivacyPlugin(), createInspectorPlugin()],
         });
 
         addGlobalContexts([
