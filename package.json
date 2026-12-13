@@ -33,7 +33,8 @@
         "start": "SKIP_PREFLIGHT_CHECK=true react-scripts start",
         "build": "PUBLIC_URL=\"/\" SKIP_PREFLIGHT_CHECK=true react-scripts build && node scripts/build-llms.js",
         "test": "react-scripts test",
-        "check-docs": "node scripts/check-docs.js"
+        "check-docs": "node scripts/check-docs.js",
+        "update-iglu-vendors": "node scripts/update-iglu-vendors.js"
     },
     "eslintConfig": {
         "extends": "react-app"

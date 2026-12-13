@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { ReactComponent as Logo } from '../images/logo.svg';
 import SearchBar from './searchBar';
 import { ExternalLinkIcon, GitHubIcon, MoonIcon, SunIcon } from './icons';
@@ -11,15 +11,16 @@ type Props = {
     onSearch: (text: string, immediate?: boolean) => void;
     onClearSearch: () => void;
     onSearchPanelOpenChange?: (open: boolean) => void;
+    autoFocusSearch?: boolean;
     theme: Theme;
     onToggleTheme: () => void;
 };
 
 const iconButton = "inline-flex items-center justify-center rounded-lg size-9 text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
-const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, theme, onToggleTheme }: Props) => (
+const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, autoFocusSearch, theme, onToggleTheme }: Props) => (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/85 backdrop-blur dark:bg-gray-950/85 dark:border-gray-800">
-        <div className="grid items-center max-w-screen-2xl grid-cols-[1fr_auto] gap-x-4 gap-y-3 px-4 py-3 mx-auto sm:px-6 lg:grid-cols-[1fr_minmax(0,28rem)_1fr]">
+        <div className="grid items-center max-w-screen-2xl grid-cols-[1fr_auto] gap-x-4 gap-y-3 px-4 py-3 mx-auto sm:px-6 lg:grid-cols-[1fr_minmax(0,24rem)_1fr] xl:grid-cols-[1fr_minmax(0,28rem)_1fr]">
             {/* Our own title leads; Snowplow's logo only says who the cheat sheet is for. */}
             <div className="flex items-center min-w-0 gap-3 justify-self-start">
                 <Link to="/" className="flex flex-col min-w-0 gap-1.5 rounded-md" aria-label="Tracker Protocol cheat sheet for Snowplow, home">
@@ -31,12 +32,13 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, them
                         <Logo className="w-auto h-5 text-gray-600 shrink-0 dark:text-gray-300" aria-hidden="true" />
                     </span>
                 </Link>
-                <span className="hidden h-8 border-l border-gray-200 sm:block lg:hidden xl:block dark:border-gray-800" aria-hidden="true" />
+                {/* The credit needs room next to five links: from md, and not between lg and xl, where the search sits in the same row. */}
+                <span className="hidden h-8 border-l border-gray-200 md:block lg:hidden xl:block dark:border-gray-800" aria-hidden="true" />
                 <a
                     href="https://www.hermann.digital/?utm_source=snowplow-cheatsheet&utm_medium=referral&utm_content=header"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hidden text-xs leading-tight text-gray-500 rounded sm:block lg:hidden xl:block hover:text-gray-900 dark:text-gray-400 dark:hover:text-white whitespace-nowrap"
+                    className="hidden text-xs leading-tight text-gray-500 rounded md:block lg:hidden xl:block hover:text-gray-900 dark:text-gray-400 dark:hover:text-white whitespace-nowrap"
                 >
                     Made by<br />
                     <span className="font-medium text-gray-700 dark:text-gray-200">David Hermann</span>
@@ -44,10 +46,20 @@ const Header = ({ search, onSearch, onClearSearch, onSearchPanelOpenChange, them
             </div>
 
             <div className="col-span-2 row-start-2 lg:col-span-1 lg:row-start-1 lg:col-start-2">
-                <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} onPanelOpenChange={onSearchPanelOpenChange} />
+                <SearchBar value={search} onChange={onSearch} onClear={onClearSearch} onPanelOpenChange={onSearchPanelOpenChange} autoFocus={autoFocusSearch} />
             </div>
 
-            <nav className="flex items-center gap-1 justify-self-end" aria-label="Links">
+            <nav className="flex items-center gap-1 justify-self-end whitespace-nowrap" aria-label="Links">
+                {/* NavLink marks itself aria-current="page" on /decode. */}
+                <NavLink
+                    to="/decode"
+                    exact
+                    title="Decode a tracker request"
+                    className="inline-flex items-center h-9 px-3 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
+                    activeClassName="!text-gray-900 bg-gray-100 dark:!text-white dark:bg-gray-800"
+                >
+                    Decode
+                </NavLink>
                 <Link
                     to="/usage"
                     onClick={() => trackBulkAction('open_usage_dashboard')}

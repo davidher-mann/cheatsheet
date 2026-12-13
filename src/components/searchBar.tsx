@@ -15,6 +15,9 @@ type Props = {
     // Told whenever the panel under the field opens or closes, so the page can hold back its
     // "No parameters match" while the panel still offers a way to finish the search.
     onPanelOpenChange?: (open: boolean) => void;
+    // Focus the field on load (wide screens only). Off on /decode, where a paste must land in the
+    // decoder's own field: one landing here would be searched, and so written to the URL.
+    autoFocus?: boolean;
 };
 
 const isTyping = (target: EventTarget | null) =>
@@ -84,7 +87,7 @@ export const operatorFor = (value: string): string | undefined => {
 // the names that match what is typed after it.
 // It opens on click, typing or "/", never on focus alone: the field is focused on load and
 // again whenever the window regains focus, and the panel must not pop up over the page then.
-const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
+const SearchBar = ({ value, onChange, onClear, onPanelOpenChange, autoFocus = true }: Props) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const [hintOpen, setHintOpen] = useState(false);
     // Index into `options` of the row picked with the arrow keys, -1 for none.
@@ -130,7 +133,7 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
 
     useEffect(() => {
         // Focus on wide screens only; on phones it would pop up the keyboard.
-        if (window.matchMedia?.('(min-width: 1024px)').matches) {
+        if (autoFocus && window.matchMedia?.('(min-width: 1024px)').matches) {
             inputRef.current?.focus();
         }
 
@@ -145,6 +148,8 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange }: Props) => {
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
+        // Only on mount: focus is for arriving on the page.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     useEffect(() => onPanelOpenChange?.(showHint), [showHint, onPanelOpenChange]);
