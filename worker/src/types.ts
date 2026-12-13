@@ -6,8 +6,6 @@ type ConfiguredWorkerEnv = InferEnv<
 >;
 
 export interface Env extends ConfiguredWorkerEnv {
-  /** Optional Workers secret salt mixed into daily ephemeral session hashing */
-  SESSION_HASH_SALT?: string;
   /** Optional comma-separated allowlist of additional origins allowed for CORS */
   ALLOWED_ORIGINS?: string;
 }

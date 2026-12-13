@@ -7,6 +7,7 @@
     "dev": "cf dev",
     "build": "cf build",
     "deploy": "cf deploy",
+    "deploy:new-salt": "bash scripts/deploy-with-new-salt.sh",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "db:migrate:local": "node scripts/migrate.mjs local",

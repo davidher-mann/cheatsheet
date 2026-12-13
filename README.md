@@ -104,6 +104,8 @@ npm --prefix worker run dev
 ```
 Then open the local Worker URL printed by `cf dev`, interact with the cheat sheet, and visit `/usage` (including the **Interactive Iglu Validation & Bad-Event Lab**).
 
+`cf dev` starts without the `SESSION_HASH_SALT` secret and prints a warning that it is missing (observed with `cf` 1.1.0). Without a salt the collector leaves the IP address out of the session hash: senders without the tracker's session id (scripts, curl) are then counted per user agent and day, visits from the page as usual. Optional: to count script traffic per IP locally, put the line `SESSION_HASH_SALT=local-dev` into `worker/.dev.vars` (git-ignored; `cf dev` was observed to load it).
+
 ### Verify Iglu schemas against official Snowplow Micro
 ```bash
 docker compose -f snowplow-micro/docker-compose.yml up -d
@@ -141,8 +143,25 @@ npm run build && npm --prefix worker run build
    ```
    Run `cf` from `worker/` (the npm scripts do): that is where it finds `cloudflare.config.ts` and the `accountId` pinned there. From anywhere else, a login that reaches more than one account has no account to use.
    `cf d1 migrations apply` takes a database ID, not a name. `db:migrate:remote` looks the ID up by the database's name; to skip the lookup, pass it: `npm --prefix worker run db:migrate:remote -- <DATABASE_ID>` (or set `D1_DATABASE_ID`). `db:migrate:local` uses the fixed ID that `worker/cloudflare.config.ts` gives the local database in development mode.
-3. Build the CRA frontend and deploy the Worker + Static Assets:
+3. Build the CRA frontend and deploy the Worker + Static Assets. The first deploy also creates the salt of the session hash:
+   ```bash
+   npm run build
+   npm --prefix worker run deploy:new-salt
+   ```
+   `SESSION_HASH_SALT` is declared in `worker/cloudflare.config.ts` as a secret the Worker requires. `deploy:new-salt` (`worker/scripts/deploy-with-new-salt.sh`) creates a random value, passes it to `cf deploy --secrets-file` in a temporary file outside the repository and deletes the file. The value is never printed and no copy is kept: nobody needs to know it. The same command is meant for replacing the salt later; visits of that day can then be counted twice, nothing else changes. Afterwards the secret must be listed (names only; run in `worker/`):
+   ```bash
+   npx cf workers secrets list --worker snowplow-cheatsheet
+   ```
+4. Later deploys:
    ```bash
    npm run build
    npm --prefix worker run deploy
    ```
+   The stored secret is expected to stay: Cloudflare's documentation says for Wrangler that secrets a deploy does not upload "are preserved from the previous version". For `cf` this has not been observed yet. Until it has, repeat the `secrets list` check after every deploy, and run `deploy:new-salt` again if `SESSION_HASH_SALT` is missing.
+
+What is known about the required secret so far (`cf` 1.1.0; the collector has not been deployed yet):
+
+- **Observed:** `npm --prefix worker run deploy:new-salt -- --dry-run --no-provision` accepts the secrets file and lists `env.SESSION_HASH_SALT ("(hidden)")` among the bindings. Nothing is uploaded.
+- **Observed:** `cf deploy --dry-run` and `cf workers versions create --dry-run` pass without the secret and don't mention it. A dry run does not tell whether the salt is set.
+- **Cloudflare's documentation, not observed yet:** for Wrangler, a deploy "will fail with a clear error if any required secrets are not configured on the Worker". Whether `cf deploy` refuses a deploy without the salt is checked at the first deploy. Until then, rely on the `secrets list` check.
+- **Tested** (`worker/test/pipeline.test.ts`): a Worker without the salt keeps accepting events and never puts an IP address into the session hash.
