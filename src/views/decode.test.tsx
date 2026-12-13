@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
-import Decode, { EXAMPLE_REQUEST } from './decode';
+import Decode, { EXAMPLE_REQUEST, highlightJson, igluCentral } from './decode';
 
 // use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
 jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
@@ -37,6 +37,131 @@ const open = (input?: string) => render(
 const textarea = () => screen.getByLabelText('Tracker request') as HTMLTextAreaElement;
 const events = () => screen.queryAllByRole('region', { name: /^Event \d+$/ });
 
+describe('igluCentral', () => {
+    test('gives the GitHub address for a well-formed Iglu URI of an Iglu Central vendor, and nothing else', () => {
+        expect(igluCentral('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0')).toEqual({
+            name: 'web_page',
+            version: '1-0-0',
+            raw: 'https://raw.githubusercontent.com/snowplow/iglu-central/refs/heads/master/schemas/com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0',
+        });
+        ['', 'not a schema', 'iglu:com.snowplowanalytics.snowplow/x/jsonschema/1-0',
+            'iglu:com.snowplowanalytics.snowplow/x y/jsonschema/1-0-0',
+            'iglu:com.snowplowanalytics.snowplow/x/jsonschema/1-0-0&evil=1', 'javascript:alert(1)',
+            // Dot segments would walk out of the vendor's folder.
+            'iglu:com.snowplowanalytics.snowplow/../jsonschema/1-0-0', 'iglu:com.snowplowanalytics.snowplow/./jsonschema/1-0-0',
+            // A private vendor: its schema names never leave the page.
+            'iglu:ch.digitecgalaxus/user/jsonschema/2-1-0']
+            .forEach(schema => expect([schema, igluCentral(schema)]).toEqual([schema, undefined]));
+    });
+});
+
+describe('Show schema', () => {
+    const entity = (schema: string) => `e=pv&eid=1&aid=a&p=web&tv=1&co=${encodeURIComponent(JSON.stringify({
+        schema: 'iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-0',
+        data: [{ schema, data: { id: 'x' } }],
+    }))}`;
+    const fetchMock = jest.fn();
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as any;
+        fetchMock.mockReset();
+        (global as any).fetch = fetchMock;
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+        delete (global as any).fetch;
+    });
+
+    const openDecode = (input: string) => render(
+        <MemoryRouter initialEntries={[{ pathname: '/decode', state: { input } }]}>
+            <Route exact path="/decode"><Decode /></Route>
+        </MemoryRouter>
+    );
+
+    test('fetches the schema from Iglu Central on GitHub only on a click, without cookies or referrer', async () => {
+        fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => '{"description":"Schema for a web page context","type":"object"}' });
+        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0'));
+        expect(fetchMock).not.toHaveBeenCalled();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://raw.githubusercontent.com/snowplow/iglu-central/refs/heads/master/schemas/com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0',
+            { credentials: 'omit', referrerPolicy: 'no-referrer' },
+        );
+        const panel = screen.getByRole('region', { name: 'JSON Schema from Iglu Central' });
+        expect(within(panel).getByRole('heading', { name: 'JSON Schema' })).toBeInTheDocument();
+        expect(within(panel).getByText('web_page 1-0-0')).toBeInTheDocument();
+        // The schema's description in the header, and in the JSON.
+        expect(within(panel).getByText('Schema for a web page context')).toBeInTheDocument();
+        expect(within(panel).getByText('"Schema for a web page context"')).toBeInTheDocument();
+        // Hidden and shown again: no second request.
+        fireEvent.click(screen.getByRole('button', { name: 'Hide schema' }));
+        expect(screen.queryByRole('region', { name: 'JSON Schema from Iglu Central' })).not.toBeInTheDocument();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('says when a version is not in Iglu Central, or when loading fails', async () => {
+        fetchMock.mockResolvedValueOnce({ ok: false, status: 404, text: async () => '404: Not Found' });
+        const { unmount } = openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/9-9-9'));
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
+        expect(screen.getByText('This version is not in Iglu Central.')).toBeInTheDocument();
+        unmount();
+        fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/8-8-8'));
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
+        expect(screen.getByText(/Could not load the schema/)).toBeInTheDocument();
+    });
+
+    test('starts closed again when the input changes to another schema', async () => {
+        fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => '{"description":"First schema"}' });
+        // A version no other test fetched: fetched schemas are cached for the visit.
+        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/7-7-7'));
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
+        expect(screen.getByText('First schema')).toBeInTheDocument();
+        fireEvent.change(textarea(), { target: { value: entity('iglu:com.snowplowanalytics.snowplow/client_session/jsonschema/1-0-2') } });
+        act(() => { jest.advanceTimersByTime(300); });
+        expect(screen.getByText('iglu:com.snowplowanalytics.snowplow/client_session/jsonschema/1-0-2')).toBeInTheDocument();
+        expect(screen.queryByText('First schema')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show schema' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('offers no "Show schema" for a private vendor', () => {
+        openDecode(entity('iglu:ch.digitecgalaxus/user/jsonschema/2-1-0'));
+        expect(screen.getByText('iglu:ch.digitecgalaxus/user/jsonschema/2-1-0')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Show schema' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: /Iglu Central/ })).not.toBeInTheDocument();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('highlightJson', () => {
+    const json = JSON.stringify({ a: 'x: "y"', n: -1.5e3, ok: true, none: null, list: [1, 'two'], 'k\\"ey': 'v' }, null, 2);
+    const tokens = () => {
+        const { container } = render(<pre>{highlightJson(json)}</pre>);
+        return Array.from(container.querySelectorAll('span')).map(span => [span.className.split(' ')[0], span.textContent]);
+    };
+
+    test('keeps the text exactly as it was', () => {
+        const { container } = render(<pre>{highlightJson(json)}</pre>);
+        expect(container.textContent).toBe(json);
+    });
+
+    test('tells keys, strings and literals apart, also with quotes and colons inside strings', () => {
+        const t = tokens();
+        expect(t).toContainEqual(['text-primary-700', '"a"']);
+        expect(t).toContainEqual(['text-gray-900', '"x: \\"y\\""']);
+        expect(t).toContainEqual(['text-sky-700', '-1500']);
+        expect(t).toContainEqual(['text-sky-700', 'true']);
+        expect(t).toContainEqual(['text-sky-700', 'null']);
+        expect(t).toContainEqual(['text-sky-700', '1']);
+        expect(t).toContainEqual(['text-gray-900', '"two"']);
+        expect(t).toContainEqual(['text-primary-700', '"k\\\\\\"ey"']);
+    });
+});
+
 describe('Decode page', () => {
     beforeEach(() => {
         jest.useFakeTimers();
@@ -59,6 +184,9 @@ describe('Decode page', () => {
         expect(within(event).getByText('page_url')).toBeInTheDocument();
         expect(within(event).getByText('2024-12-12T08:00:00.000Z')).toBeInTheDocument();
         expect(within(event).getByText('Entities (1)')).toBeInTheDocument();
+        // A public schema offers "Show schema" and no link out.
+        expect(within(event).getByRole('button', { name: 'Show schema' })).toBeInTheDocument();
+        expect(within(event).queryByRole('link', { name: /Iglu Central/ })).not.toBeInTheDocument();
         expect(within(event).getByText('contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1')).toBeInTheDocument();
         // Only the current column name: BigQuery Loader 1.x's full-version name (…_1_0_0) is not shown.
         expect(within(event).queryByText('contexts_com_snowplowanalytics_snowplow_client_side_bot_detection_1_0_0')).not.toBeInTheDocument();

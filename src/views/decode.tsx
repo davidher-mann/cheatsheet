@@ -7,6 +7,7 @@ import { copyTextToClipboard } from '../utils/copyTextToClipboard';
 import { filterCheatsheet, isActiveSearch, splitOperator } from '../utils/filterCheatsheet';
 import Category from '../modules/models/category';
 import cheatsheetData from '../modules/cheatsheet.json';
+import igluCentralVendors from '../modules/iglu-central-vendors.json';
 import { parameterLink } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
 
@@ -14,7 +15,7 @@ import Header from '../components/header';
 import { operatorFor } from '../components/searchBar';
 import Footer from '../components/footer';
 import { Toast } from '../components/toast';
-import { InfoIcon, WarningIcon } from '../components/icons';
+import { ChevronRightIcon, InfoIcon, WarningIcon } from '../components/icons';
 
 const TITLE = 'Decode a tracker request · Tracker Protocol cheat sheet';
 
@@ -149,26 +150,166 @@ const FieldsTable = ({ fields, hasEntities, copy }: { fields: DecodedField[]; ha
     </div>
 );
 
-const Row = ({ label, value, copy }: { label: string; value?: string; copy: CopyFn }) => value === undefined ? null : (
+// Schemas from Iglu Central, Snowplow's public schema registry (github.com/snowplow/iglu-central).
+// Only for a well-formed Iglu URI (all URL-safe characters) whose vendor has schemas there, per
+// src/modules/iglu-central-vendors.json (yarn update-iglu-vendors). A private schema's name never
+// leaves the page: it gets no "Show schema". A public one leaves only when clicked.
+// The name starts with a letter or digit, so it can't be a "." or ".." path segment.
+const IGLU_URI = /^iglu:([A-Za-z0-9_.-]+)\/([A-Za-z0-9][A-Za-z0-9_.-]*)\/jsonschema\/(\d+-\d+-\d+)$/;
+const IGLU_CENTRAL_VENDORS = new Set<string>(igluCentralVendors.vendors);
+
+export const igluCentral = (schema: string): { name: string; version: string; raw: string } | undefined => {
+    const match = IGLU_URI.exec(schema);
+    if (!match || !IGLU_CENTRAL_VENDORS.has(match[1])) return undefined;
+    const [, vendor, name, version] = match;
+    return {
+        name,
+        version,
+        raw: `https://raw.githubusercontent.com/snowplow/iglu-central/refs/heads/master/schemas/${vendor}/${name}/jsonschema/${version}`,
+    };
+};
+
+type SchemaState = { status: 'loading' }
+    | { status: 'loaded'; text: string; description?: string }
+    | { status: 'missing' }
+    | { status: 'failed' };
+
+// Fetched schemas, by URL, for this visit only: showing one again, or for another entity, doesn't
+// fetch it again. No cookies and no referrer go with the request: only the schema's address.
+const schemaCache = new Map<string, Promise<SchemaState>>();
+export const fetchSchema = (url: string): Promise<SchemaState> => {
+    let pending = schemaCache.get(url);
+    if (!pending) {
+        pending = fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+            .then(async response => {
+                if (response.status === 404) return { status: 'missing' } as SchemaState;
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const text = await response.text();
+                try {
+                    const parsed = JSON.parse(text);
+                    const description = parsed && typeof parsed.description === 'string' ? parsed.description : undefined;
+                    return { status: 'loaded', text: JSON.stringify(parsed, null, 2), description } as SchemaState;
+                } catch (e) {
+                    return { status: 'loaded', text } as SchemaState;
+                }
+            })
+            .catch(() => {
+                schemaCache.delete(url);
+                return { status: 'failed' } as SchemaState;
+            });
+        schemaCache.set(url, pending);
+    }
+    return pending;
+};
+
+const schemaButton = "inline-flex items-center gap-1 px-2 py-0.5 ml-3 font-sans text-xs font-medium whitespace-nowrap align-baseline transition-colors border rounded-md text-primary-800 bg-primary-50 border-primary-200 hover:bg-primary-100 dark:text-primary-200 dark:bg-primary-400/10 dark:border-primary-400/30 dark:hover:bg-primary-400/20";
+
+const Row = ({ label, value, extra, copy }: { label: string; value?: string; extra?: React.ReactNode; copy: CopyFn }) => value === undefined ? null : (
     <div className="grid grid-cols-[7.5rem_1fr] items-baseline gap-3">
         <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
         <dd className="font-mono text-[0.8125rem] leading-5 text-gray-900 dark:text-gray-100">
             <button type="button" onClick={() => copy(value)} title="Click to copy" className={copyable}>{value}</button>
+            {extra}
         </dd>
     </div>
 );
 
+// Basic JSON highlighting for text from JSON.stringify (so always valid JSON): keys, strings,
+// numbers and true/false/null get a color each, the rest (braces, commas) is muted. Tokens become
+// React elements, never HTML, so pasted content can't inject markup.
+const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const JSON_COLORS = {
+    key: 'text-primary-700 dark:text-primary-300',
+    string: 'text-gray-900 dark:text-gray-100',
+    literal: 'text-sky-700 dark:text-sky-300',
+    punctuation: 'text-gray-400 dark:text-gray-500',
+};
+
+export const highlightJson = (text: string): React.ReactNode[] => {
+    const nodes: React.ReactNode[] = [];
+    let last = 0;
+    let match: RegExpExecArray | null;
+    const plain = (end: number) => {
+        if (end > last) nodes.push(<span key={`p${last}`} className={JSON_COLORS.punctuation}>{text.slice(last, end)}</span>);
+    };
+    JSON_TOKEN.lastIndex = 0;
+    while ((match = JSON_TOKEN.exec(text)) !== null) {
+        plain(match.index);
+        const [token, string, colon] = match;
+        if (string !== undefined && colon !== undefined) {
+            nodes.push(<span key={match.index} className={JSON_COLORS.key}>{string}</span>);
+            nodes.push(<span key={`c${match.index}`} className={JSON_COLORS.punctuation}>{colon}</span>);
+        } else {
+            nodes.push(<span key={match.index} className={string !== undefined ? JSON_COLORS.string : JSON_COLORS.literal}>{token}</span>);
+        }
+        last = match.index + token.length;
+    }
+    plain(text.length);
+    return nodes;
+};
+
+const codeBlock = "p-3 mt-2 overflow-x-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-gray-50 rounded-lg dark:text-gray-100 dark:bg-gray-950";
+
+// Rendered with the schema in its key, so a different schema gets fresh state (closed, nothing fetched).
 const SelfDescribing = ({ json, copy }: { json: SelfDescribingJson; copy: CopyFn }) => {
     const data = JSON.stringify(json.data, null, 2) ?? 'undefined';
+    const central = igluCentral(json.schema);
+    const [open, setOpen] = useState(false);
+    const [schema, setSchema] = useState<SchemaState | undefined>();
+    // A schema that arrives after the input changed (and this entity went away) is dropped.
+    const mounted = useRef(true);
+    useEffect(() => () => { mounted.current = false; }, []);
+    // Fetched only on a click, never on decoding.
+    const toggle = () => {
+        if (!central) return;
+        const next = !open;
+        setOpen(next);
+        if (next && (!schema || schema.status === 'failed')) {
+            setSchema({ status: 'loading' });
+            fetchSchema(central.raw).then(result => { if (mounted.current) setSchema(result); });
+        }
+    };
     return (
         <div className="px-4 py-3">
             <dl className="space-y-1">
-                <Row label="Schema" value={json.schema} copy={copy} />
+                <Row label="Schema" value={json.schema} copy={copy} extra={central && (
+                    <button type="button" onClick={toggle} aria-expanded={open} title={open ? undefined : 'Load this schema from Iglu Central on GitHub'} className={schemaButton}>
+                        <ChevronRightIcon className={classNames('size-3 transition-transform', open && 'rotate-90')} />
+                        {open ? 'Hide schema' : 'Show schema'}
+                    </button>
+                )} />
                 <Row label="Column" value={json.column_name} copy={copy} />
             </dl>
-            <pre className="p-3 mt-2 overflow-x-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-gray-50 rounded-lg dark:text-gray-100 dark:bg-gray-950">
-                <button type="button" onClick={() => copy(data)} title="Click to copy" className="text-left rounded cursor-copy">{data}</button>
+            <pre className={codeBlock}>
+                <button type="button" onClick={() => copy(data)} title="Click to copy" className="text-left rounded cursor-copy">{highlightJson(data)}</button>
             </pre>
+            {open && schema && central && (
+                // The schema the data should match, set apart from the data above in the accent color.
+                <section aria-label="JSON Schema from Iglu Central" className="mt-3 overflow-hidden border rounded-lg border-primary-200 dark:border-primary-400/25">
+                    <header className="px-3 py-2 border-b bg-primary-50 border-primary-200 dark:bg-primary-400/10 dark:border-primary-400/25">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                            <h4 className="text-sm font-semibold text-gray-900 dark:text-white">JSON Schema</h4>
+                            <span className="text-xs text-gray-600 dark:text-gray-300">
+                                from Iglu Central · <span className="font-mono">{central.name} {central.version}</span>
+                            </span>
+                        </div>
+                        {schema.status === 'loaded' && schema.description && (
+                            <p className="mt-0.5 text-sm text-gray-700 dark:text-gray-300">{schema.description}</p>
+                        )}
+                    </header>
+                    {schema.status === 'loaded' ? (
+                        <pre className="p-3 overflow-auto font-mono text-[0.8125rem] leading-5 text-gray-900 bg-white max-h-96 dark:text-gray-100 dark:bg-gray-950">
+                            <button type="button" onClick={() => copy(schema.text)} title="Click to copy" className="text-left rounded cursor-copy">{highlightJson(schema.text)}</button>
+                        </pre>
+                    ) : (
+                        <p className="px-3 py-3 text-sm text-gray-600 bg-white dark:text-gray-400 dark:bg-gray-950" aria-live="polite">
+                            {schema.status === 'loading' ? 'Loading the schema from Iglu Central…'
+                                : schema.status === 'missing' ? 'This version is not in Iglu Central.'
+                                : 'Could not load the schema from Iglu Central. Try again later.'}
+                        </p>
+                    )}
+                </section>
+            )}
         </div>
     );
 };
@@ -186,12 +327,12 @@ const EventCard = ({ event, index, count, format, copy }: { event: DecodedEvent;
         <FieldsTable fields={event.fields} hasEntities={!!event.entities && event.entities.length > 0} copy={copy} />
         {event.self_describing_event && <>
             <h3 className={classNames(sectionHeading, 'border-t')}>Self-describing event</h3>
-            <SelfDescribing json={event.self_describing_event} copy={copy} />
+            <SelfDescribing key={event.self_describing_event.schema} json={event.self_describing_event} copy={copy} />
         </>}
         {event.entities && event.entities.length > 0 && <>
             <h3 className={classNames(sectionHeading, 'border-t')}>Entities ({event.entities.length})</h3>
             <div className="divide-y divide-gray-100 dark:divide-gray-800">
-                {event.entities.map((entity, i) => <SelfDescribing key={i} json={entity} copy={copy} />)}
+                {event.entities.map((entity, i) => <SelfDescribing key={`${i}:${entity.schema}`} json={entity} copy={copy} />)}
             </div>
         </>}
     </section>
@@ -309,7 +450,7 @@ const Decode = () => {
                     <div role="note" className="flex items-start gap-2.5 px-4 py-3 mt-5 text-sm leading-relaxed border rounded-xl text-gray-700 bg-white border-gray-200 dark:text-gray-300 dark:bg-white/5 dark:border-gray-800">
                         <InfoIcon className="size-5 shrink-0 text-primary-700 dark:text-primary-300" />
                         <p>
-                            <strong className="font-semibold text-gray-900 dark:text-gray-100">Decoded in your browser.</strong> Nothing you paste is sent anywhere or kept.
+                            <strong className="font-semibold text-gray-900 dark:text-gray-100">Decoded in your browser.</strong> Nothing you paste is sent anywhere or kept. “Show schema” loads a public schema from Iglu Central on GitHub, sending only the schema’s name.
                         </p>
                     </div>
                 </div>
