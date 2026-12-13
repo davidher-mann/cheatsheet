@@ -11,6 +11,7 @@ import {
 import { clearCapturedEvents, getCapturedEvents, recordTP2Payload } from './eventLog';
 import { IGLU_SCHEMAS } from './schemas';
 import Usage, { buildLocalFallbackOverview } from '../views/usage';
+import HorizontalBars from '../components/usage/HorizontalBars';
 import PipelineLab from '../components/usage/PipelineLab';
 import ProtocolInspector from '../components/usage/ProtocolInspector';
 import TimelineChart from '../components/usage/TimelineChart';
@@ -172,6 +173,54 @@ describe('Snowplow tracking helpers & /usage UI components', () => {
 
         const ctxMetric = overview.schemaMetrics.find((m) => m.schemaUri === IGLU_SCHEMAS.cheatsheetContext);
         expect(ctxMetric?.goodCount).toBe(1);
+    });
+
+    test('buildLocalFallbackOverview handles Object.prototype property names without corrupting counts or bars', () => {
+        const protoTerms = ['constructor', 'toString', 'valueOf', '__proto__'];
+        const events = protoTerms.map((term, i) =>
+            recordTP2Payload({
+                e: 'ue',
+                eid: `proto-search-${i}`,
+                ue_px: toBase64Url({
+                    schema: 'iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0',
+                    data: {
+                        schema: IGLU_SCHEMAS.cheatsheetSearch,
+                        data: {
+                            search_term: term,
+                            query_length: term.length,
+                            result_count: 0,
+                            matching_categories: 0,
+                            is_zero_result: true,
+                        },
+                    },
+                }),
+            })
+        );
+
+        const overview = buildLocalFallbackOverview(events, 30);
+
+        expect(overview.topSearches).toHaveLength(protoTerms.length);
+        expect(overview.zeroResultSearches).toHaveLength(protoTerms.length);
+        for (const item of overview.topSearches) {
+            expect(item.count).toBe(1);
+            expect(Number.isFinite(item.avgResults)).toBe(true);
+        }
+        for (const item of overview.zeroResultSearches) {
+            expect(item.count).toBe(1);
+        }
+
+        const { container } = render(
+            <HorizontalBars
+                title="Zero-Result Content Gaps"
+                items={overview.zeroResultSearches.map((s) => ({ label: s.term, count: s.count }))}
+                emptyText="None"
+            />
+        );
+        const bars = Array.from(container.querySelectorAll<HTMLElement>('[style*="width"]'));
+        expect(bars).toHaveLength(protoTerms.length);
+        for (const bar of bars) {
+            expect(bar.style.width).toBe('100%');
+        }
     });
 
     test('PipelineLab handles live accepted, live quarantined, and offline events cleanly', async () => {

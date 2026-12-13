@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -39,22 +39,40 @@ function b64url(obj: unknown): string {
  * so every SQL migration, insert, analytics aggregation, and Cron rollup runs
  * against real SQLite semantics.
  */
-function createSqliteD1(): { db: D1Database; raw: DatabaseSync } {
+function createSqliteD1(): {
+  db: D1Database;
+  raw: DatabaseSync;
+  stats: { batchCalls: number; selectStatements: number };
+} {
   const sqlite = new DatabaseSync(":memory:");
-  const migrationSql = readFileSync(resolve(__dirname, "../migrations/0001_init.sql"), "utf8");
-  sqlite.exec(migrationSql);
+  const migrationsDir = resolve(__dirname, "../migrations");
+  const migrationFiles = readdirSync(migrationsDir)
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  for (const file of migrationFiles) {
+    sqlite.exec(readFileSync(resolve(migrationsDir, file), "utf8"));
+  }
+  const stats = { batchCalls: 0, selectStatements: 0 };
+
+  const isReadStatement = (sql: string): boolean => {
+    const stripped = sql.replace(/^\s*(?:--[^\n]*\n\s*)*/g, "").trimStart();
+    return /^(SELECT|WITH|PRAGMA|EXPLAIN)\b/i.test(stripped);
+  };
 
   const makeStatement = (sql: string, params: unknown[] = []): D1PreparedStatement => {
     const stmt = {
+      __sql: sql,
       bind(...values: unknown[]) {
         return makeStatement(sql, values);
       },
       async first<T = unknown>() {
+        stats.selectStatements += 1;
         const prepared = sqlite.prepare(sql);
         const row = prepared.get(...(params as never[]));
         return (row ?? null) as T | null;
       },
       async all<T = unknown>() {
+        stats.selectStatements += 1;
         const prepared = sqlite.prepare(sql);
         const results = prepared.all(...(params as never[])) as T[];
         return {
@@ -100,9 +118,11 @@ function createSqliteD1(): { db: D1Database; raw: DatabaseSync } {
       return makeStatement(sql);
     },
     async batch(statements: D1PreparedStatement[]) {
+      stats.batchCalls += 1;
       const results = [];
       for (const s of statements) {
-        results.push(await s.run());
+        const sql = (s as unknown as { __sql?: string }).__sql ?? "";
+        results.push(isReadStatement(sql) ? await s.all() : await s.run());
       }
       return results;
     },
@@ -112,7 +132,7 @@ function createSqliteD1(): { db: D1Database; raw: DatabaseSync } {
     },
   } as unknown as D1Database;
 
-  return { db, raw: sqlite };
+  return { db, raw: sqlite, stats };
 }
 
 function createTestEnv(db: D1Database, overrides?: Partial<Env>): Env {
@@ -1460,4 +1480,98 @@ test("the dashboard names only schemas the collector knows and pages the site ha
   assert.ok(!text.includes("cheap-stuff"));
   assert.ok(!text.includes("evil.example"));
   assert.ok(text.includes(UNREGISTERED_SCHEMA_KEY));
+});
+
+test("overview_cache protects D1 when caches.default is unavailable (*.workers.dev) and enforces TTL & 5s fresh cooldown", async () => {
+  const { db, raw, stats } = createSqliteD1();
+  const env = createTestEnv(db);
+
+  // Seed one event and fetch overview -> cache miss, runs exactly 1 D1 batch round-trip.
+  assert.equal((await postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet", url: `${SITE}/` }])).status, 200);
+  stats.batchCalls = 0;
+
+  const firstRes = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  assert.equal(firstRes.status, 200);
+  assert.equal(firstRes.headers.get("Cache-Control"), "public, max-age=30, s-maxage=30");
+  const firstBody = (await firstRes.json()) as UsageOverviewResponse;
+  assert.equal(firstBody.pipeline.goodEvents, 1);
+  assert.equal(stats.batchCalls, 1, "overview miss should execute all read queries in a single db.batch()");
+
+  // Ingest a second event; repeat requests within 30s (normal) and within 5s (?fresh=1) must hit
+  // overview_cache without running another aggregation batch.
+  assert.equal((await postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet", url: `${SITE}/decode` }])).status, 200);
+  stats.batchCalls = 0;
+
+  const cachedNormalRes = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  assert.equal(cachedNormalRes.status, 200);
+  assert.equal(cachedNormalRes.headers.get("Cache-Control"), "public, max-age=30, s-maxage=30");
+  assert.equal(((await cachedNormalRes.json()) as UsageOverviewResponse).pipeline.goodEvents, 1);
+  assert.equal(stats.batchCalls, 0, "normal request within 30s must hit overview_cache");
+
+  const cooledFreshRes = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7&fresh=1`), env, dummyCtx);
+  assert.equal(cooledFreshRes.status, 200);
+  assert.equal(cooledFreshRes.headers.get("Cache-Control"), "no-store");
+  assert.equal(((await cooledFreshRes.json()) as UsageOverviewResponse).pipeline.goodEvents, 1);
+  assert.equal(stats.batchCalls, 0, "fresh=1 within 5s cooldown must hit overview_cache");
+
+  // Backdate overview_cache by 6s: ?fresh=1 recomputes, normal still uses cache (< 30s).
+  raw.prepare("UPDATE overview_cache SET cached_at_ms = cached_at_ms - 6000 WHERE window_days = 7").run();
+  const stillCachedNormal = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  assert.equal(((await stillCachedNormal.json()) as UsageOverviewResponse).pipeline.goodEvents, 1);
+  assert.equal(stats.batchCalls, 0);
+
+  const freshRecomputeRes = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7&fresh=1`), env, dummyCtx);
+  assert.equal(freshRecomputeRes.status, 200);
+  assert.equal(freshRecomputeRes.headers.get("Cache-Control"), "no-store");
+  assert.equal(((await freshRecomputeRes.json()) as UsageOverviewResponse).pipeline.goodEvents, 2);
+  assert.equal(stats.batchCalls, 1, "fresh=1 after 5s cooldown must recompute via a single batch");
+
+  // Ingest a third event and backdate overview_cache by 31s: normal request recomputes after 30s TTL.
+  assert.equal((await postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet", url: `${SITE}/usage` }])).status, 200);
+  raw.prepare("UPDATE overview_cache SET cached_at_ms = cached_at_ms - 31000 WHERE window_days = 7").run();
+  stats.batchCalls = 0;
+
+  const ttlExpiredRes = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
+  assert.equal(ttlExpiredRes.status, 200);
+  assert.equal(ttlExpiredRes.headers.get("Cache-Control"), "public, max-age=30, s-maxage=30");
+  assert.equal(((await ttlExpiredRes.json()) as UsageOverviewResponse).pipeline.goodEvents, 3);
+  assert.equal(stats.batchCalls, 1, "normal request after 30s TTL must recompute");
+
+  raw.close();
+});
+
+test("SQLite query plans use descending indexes for recent feeds (no temp sort) and covering index for breakdowns", () => {
+  const { raw } = createSqliteD1();
+  const explain = (sql: string, ...params: string[]) =>
+    (raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>)
+      .map((r) => r.detail)
+      .join(" | ");
+
+  const recentGoodPlan = explain(
+    "SELECT event_id FROM atomic_events WHERE derived_tstamp >= ? ORDER BY derived_tstamp DESC, collector_tstamp DESC LIMIT 15",
+    "2026-12-01"
+  );
+  assert.ok(recentGoodPlan.includes("idx_atomic_derived_tstamp"), `Expected idx_atomic_derived_tstamp, got: ${recentGoodPlan}`);
+  assert.ok(!recentGoodPlan.includes("TEMP B-TREE"), `Unexpected temp sort in recentGood: ${recentGoodPlan}`);
+
+  const recentBadPlan = explain(
+    "SELECT id FROM bad_events WHERE collector_tstamp >= ? ORDER BY collector_tstamp DESC LIMIT 15",
+    "2026-12-01"
+  );
+  assert.ok(recentBadPlan.includes("idx_bad_collector_tstamp"), `Expected idx_bad_collector_tstamp, got: ${recentBadPlan}`);
+  assert.ok(!recentBadPlan.includes("TEMP B-TREE"), `Unexpected temp sort in recentBad: ${recentBadPlan}`);
+
+  const breakdownPlan = explain(
+    `SELECT geo_country, dvce_type, br_family, refr_medium, COUNT(*),
+            SUM(CASE WHEN ctx_cheatsheet_version IS NOT NULL THEN 1 ELSE 0 END),
+            MAX(CASE WHEN ctx_cheatsheet_version IS NOT NULL THEN derived_tstamp END)
+     FROM atomic_events WHERE event_date >= ? GROUP BY geo_country, dvce_type, br_family, refr_medium`,
+    "2026-12-01"
+  );
+  assert.ok(
+    breakdownPlan.includes("COVERING INDEX idx_atomic_event_date_breakdowns"),
+    `Expected covering index for breakdowns, got: ${breakdownPlan}`
+  );
+
+  raw.close();
 });

@@ -1,7 +1,7 @@
 import { queryUsageOverview } from "./analytics.ts";
 import { makeBadRow, processTP2Event, type EdgeRequestContext } from "./enrich.ts";
 import { runHourlyRollupAndRetention } from "./rollup.ts";
-import { persistEvents } from "./storage.ts";
+import { persistEvents, readOverviewCache, writeOverviewCache } from "./storage.ts";
 import { MAX_PAYLOAD_BYTES, parseTP2GetQuery, parseTP2PostBody } from "./tp2.ts";
 import { publishableSchemaKey } from "./iglu.ts";
 import type { AtomicEventRow, BadEventRow, Env } from "./types.ts";
@@ -12,6 +12,7 @@ const TRANSPARENT_GIF = new Uint8Array([
   4, 1, 0, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59,
 ]);
 
+const OVERVIEW_CACHE_TTL_MS = 30_000;
 const FRESH_COOLDOWN_MS = 5_000;
 
 /**
@@ -351,6 +352,17 @@ async function handleCollectorGetPixel(
   return new Response(TRANSPARENT_GIF, { status: 200, headers });
 }
 
+function overviewJsonResponse(payloadJson: string, cachedAtMs: number): Response {
+  return new Response(payloadJson, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Cache-Control": "public, max-age=30, s-maxage=30",
+      "X-Cached-At": String(cachedAtMs),
+    },
+  });
+}
+
 async function handleUsageOverview(
   request: Request,
   url: URL,
@@ -360,10 +372,12 @@ async function handleUsageOverview(
   const windowDays = normalizeWindowDays(url.searchParams.get("days"));
   const wantsFresh =
     url.searchParams.get("fresh") === "1" && isSameOriginRequest(request, url);
+  const nowMs = Date.now();
 
   const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheKey = new Request(`${url.origin}/api/usage/overview?days=${windowDays}`, { method: "GET" });
 
+  // Tier 1: Cloudflare Cache API (zero D1 reads on custom domains; no-op on *.workers.dev).
   if (cache) {
     const cached = await cache.match(cacheKey);
     if (cached) {
@@ -371,24 +385,38 @@ async function handleUsageOverview(
         return cached;
       }
       const cachedAt = Number(cached.headers.get("X-Cached-At") || "0");
-      if (cachedAt > 0 && Date.now() - cachedAt < FRESH_COOLDOWN_MS) {
+      if (cachedAt > 0 && nowMs - cachedAt < FRESH_COOLDOWN_MS) {
         return uncached(cached);
       }
     }
   }
 
-  const overview = await queryUsageOverview(env.DB, windowDays);
-  const response = jsonResponse(overview, 200, {
-    "Cache-Control": "public, max-age=30, s-maxage=30",
-    "X-Cached-At": String(Date.now()),
-  });
+  // Tier 2: D1 overview_cache (1-row PK lookup). Protects D1 on *.workers.dev where
+  // caches.default is disabled and enforces the 30s TTL / 5s fresh cooldown across PoPs.
+  const dbCached = await readOverviewCache(env.DB, windowDays);
+  if (dbCached && dbCached.cachedAtMs > 0) {
+    const ageMs = nowMs - dbCached.cachedAtMs;
+    const maxAgeMs = wantsFresh ? FRESH_COOLDOWN_MS : OVERVIEW_CACHE_TTL_MS;
+    if (ageMs >= 0 && ageMs < maxAgeMs) {
+      const response = overviewJsonResponse(dbCached.payloadJson, dbCached.cachedAtMs);
+      if (cache) {
+        ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      }
+      return wantsFresh ? uncached(response) : response;
+    }
+  }
 
+  const overview = await queryUsageOverview(env.DB, windowDays, nowMs);
+  const payloadJson = JSON.stringify(overview);
+  await writeOverviewCache(env.DB, windowDays, nowMs, payloadJson);
+
+  const response = overviewJsonResponse(payloadJson, nowMs);
   if (cache) {
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
   }
 
-  // The edge keeps the 30-second copy for everyone else; whoever asked for fresh numbers gets an
-  // answer the browser won't reuse, or a second "Refresh" would show the first one again.
+  // The edge and D1 keep the 30-second copy for everyone else; whoever asked for fresh numbers gets
+  // an answer the browser won't reuse, or a second "Refresh" would show the first one again.
   return wantsFresh ? uncached(response) : response;
 }
 

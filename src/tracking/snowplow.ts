@@ -49,7 +49,13 @@ function createUrlPrivacyPlugin(): BrowserPlugin {
             for (const key of ['url', 'refr']) {
                 const value = payload[key];
                 if (typeof value === 'string' && /[?#]/.test(value)) {
-                    payloadBuilder.add(key, stripUrlQuery(value));
+                    const clean = stripUrlQuery(value);
+                    if (clean) {
+                        payloadBuilder.add(key, clean);
+                    } else {
+                        // payloadBuilder.add ignores empty strings, so remove the raw key directly.
+                        delete payload[key];
+                    }
                 }
             }
         },
@@ -120,12 +126,12 @@ export function sanitizeSearchTerm(raw: string): string | null {
     return trimmed.slice(0, 48);
 }
 
-export function initSnowplow(): void {
+export function initSnowplow(options?: { allowInTest?: boolean }): void {
     if (initialized || typeof window === 'undefined') {
         return;
     }
-    // Avoid firing live network beacons during automated Jest unit tests
-    if (process.env.NODE_ENV === 'test') {
+    // Avoid firing live network beacons during automated Jest unit tests unless explicitly opted in.
+    if (process.env.NODE_ENV === 'test' && !options?.allowInTest) {
         return;
     }
 

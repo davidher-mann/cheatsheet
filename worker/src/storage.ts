@@ -109,3 +109,61 @@ export async function persistEvents(
     await db.batch(statements);
   }
 }
+
+export interface OverviewCacheRow {
+  cachedAtMs: number;
+  payloadJson: string;
+}
+
+function isMissingCacheTableError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("no such table: overview_cache");
+}
+
+export async function readOverviewCache(
+  db: D1Database,
+  windowDays: 7 | 30 | 90
+): Promise<OverviewCacheRow | null> {
+  try {
+    const row = await db
+      .prepare("SELECT cached_at_ms, payload_json FROM overview_cache WHERE window_days = ?")
+      .bind(windowDays)
+      .first<{ cached_at_ms: number; payload_json: string }>();
+    if (!row || typeof row.payload_json !== "string") {
+      return null;
+    }
+    return {
+      cachedAtMs: Number(row.cached_at_ms || 0),
+      payloadJson: row.payload_json,
+    };
+  } catch (error) {
+    if (isMissingCacheTableError(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function writeOverviewCache(
+  db: D1Database,
+  windowDays: 7 | 30 | 90,
+  cachedAtMs: number,
+  payloadJson: string
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO overview_cache (window_days, cached_at_ms, payload_json)
+         VALUES (?, ?, ?)
+         ON CONFLICT(window_days) DO UPDATE SET
+           cached_at_ms = excluded.cached_at_ms,
+           payload_json = excluded.payload_json`
+      )
+      .bind(windowDays, cachedAtMs, payloadJson)
+      .run();
+  } catch (error) {
+    if (isMissingCacheTableError(error)) {
+      return;
+    }
+    throw error;
+  }
+}

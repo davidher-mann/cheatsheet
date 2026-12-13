@@ -64,9 +64,14 @@ interface SchemaGoodRow {
   last_seen: string;
 }
 
-interface ContextSchemaRow {
+interface BreakdownAndContextRow {
+  geo_country: string | null;
+  dvce_type: string | null;
+  br_family: string | null;
+  refr_medium: string | null;
   cnt: number;
-  last_seen: string | null;
+  ctx_cnt: number;
+  ctx_last_seen: string | null;
 }
 
 interface SchemaBadRow {
@@ -118,6 +123,20 @@ function summarizeRecentEvent(row: RecentGoodRaw): string {
   return row.event_name || row.event;
 }
 
+function addCount(counts: Map<string, number>, key: string, delta: number): void {
+  counts.set(key, (counts.get(key) ?? 0) + delta);
+}
+
+function topBreakdown(
+  counts: Map<string, number>,
+  limit: number
+): Array<{ label: string; count: number }> {
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([label, count]) => ({ label, count }));
+}
+
 export async function queryUsageOverview(
   db: D1Database,
   windowDays: number = 30,
@@ -130,25 +149,9 @@ export async function queryUsageOverview(
     .toISOString()
     .slice(0, 10);
 
-  const [
-    rollupsRes,
-    liveGoodTimelineRes,
-    liveBadTimelineRes,
-    topSearchesRes,
-    zeroSearchesRes,
-    topParamsRes,
-    copiedFieldsRes,
-    schemaGoodRes,
-    contextSchemaRes,
-    schemaBadRes,
-    countriesRes,
-    devicesRes,
-    browsersRes,
-    referrersRes,
-    recentGoodRes,
-    recentBadRes,
-  ] = await Promise.all([
-    // Historical days served directly from pre-aggregated daily_rollups
+  // Run all overview read queries in one D1 batch round-trip.
+  const batchResults = await db.batch([
+    // 0: Historical days served directly from pre-aggregated daily_rollups
     db.prepare(`
       SELECT
         event_date, good_events, bad_events, page_views, page_pings,
@@ -157,9 +160,9 @@ export async function queryUsageOverview(
       WHERE event_date >= ?
         AND event_date < ?
       ORDER BY event_date ASC
-    `).bind(cutoffDate, todayDate).all<DailyRollupRow>(),
+    `).bind(cutoffDate, todayDate),
 
-    // Live rows for today plus any historical day in the window not yet rolled up
+    // 1: Live rows for today plus any historical day in the window not yet rolled up
     db.prepare(`
       SELECT
         event_date,
@@ -180,8 +183,9 @@ export async function queryUsageOverview(
         )
       GROUP BY event_date
       ORDER BY event_date ASC
-    `).bind(cutoffDate, todayDate, cutoffDate, todayDate).all<TimelineLiveGoodRow>(),
+    `).bind(cutoffDate, todayDate, cutoffDate, todayDate),
 
+    // 2: Live bad-event timeline for today plus any unrolled days
     db.prepare(`
       SELECT event_date, COUNT(*) AS bad
       FROM bad_events
@@ -194,8 +198,9 @@ export async function queryUsageOverview(
         )
       GROUP BY event_date
       ORDER BY event_date ASC
-    `).bind(cutoffDate, todayDate, cutoffDate, todayDate).all<TimelineBadRow>(),
+    `).bind(cutoffDate, todayDate, cutoffDate, todayDate),
 
+    // 3: Top searches (uses covering partial index on search_term IS NOT NULL)
     db.prepare(`
       SELECT
         search_term AS term,
@@ -208,8 +213,9 @@ export async function queryUsageOverview(
       GROUP BY search_term
       ORDER BY cnt DESC
       LIMIT 12
-    `).bind(cutoffDate).all<SearchRow>(),
+    `).bind(cutoffDate),
 
+    // 4: Zero-result searches (uses covering partial index on search_term IS NOT NULL)
     db.prepare(`
       SELECT search_term AS term, COUNT(*) AS cnt
       FROM atomic_events
@@ -220,8 +226,9 @@ export async function queryUsageOverview(
       GROUP BY search_term
       ORDER BY cnt DESC
       LIMIT 10
-    `).bind(cutoffDate).all<ZeroSearchRow>(),
+    `).bind(cutoffDate),
 
+    // 5: Top parameters (uses covering partial index on interaction_parameter IS NOT NULL)
     db.prepare(`
       SELECT
         interaction_parameter AS parameter,
@@ -236,8 +243,9 @@ export async function queryUsageOverview(
       GROUP BY interaction_parameter
       ORDER BY total DESC
       LIMIT 12
-    `).bind(cutoffDate).all<ParamRow>(),
+    `).bind(cutoffDate),
 
+    // 6: Most copied fields (uses covering partial index on interaction_copied_field IS NOT NULL)
     db.prepare(`
       SELECT interaction_copied_field AS label, COUNT(*) AS cnt
       FROM atomic_events
@@ -246,24 +254,18 @@ export async function queryUsageOverview(
       GROUP BY interaction_copied_field
       ORDER BY cnt DESC
       LIMIT 8
-    `).bind(cutoffDate).all<LabelCountRow>(),
+    `).bind(cutoffDate),
 
+    // 7: Self-describing event schemas (uses covering partial index on schema_uri IS NOT NULL)
     db.prepare(`
       SELECT schema_uri, COUNT(*) AS cnt, MAX(derived_tstamp) AS last_seen
       FROM atomic_events
       WHERE event_date >= ?
         AND schema_uri IS NOT NULL
       GROUP BY schema_uri
-    `).bind(cutoffDate).all<SchemaGoodRow>(),
+    `).bind(cutoffDate),
 
-    // Count attached cheatsheet_context/1-0-0 entities across all event types (pv, pp, ue)
-    db.prepare(`
-      SELECT COUNT(*) AS cnt, MAX(derived_tstamp) AS last_seen
-      FROM atomic_events
-      WHERE event_date >= ?
-        AND ctx_cheatsheet_version IS NOT NULL
-    `).bind(cutoffDate).first<ContextSchemaRow>(),
-
+    // 8: Quarantined schemas
     db.prepare(`
       SELECT schema_key, COUNT(*) AS cnt
       FROM bad_events
@@ -272,44 +274,24 @@ export async function queryUsageOverview(
       GROUP BY schema_key
       ORDER BY cnt DESC
       LIMIT 50
-    `).bind(cutoffDate).all<SchemaBadRow>(),
+    `).bind(cutoffDate),
 
+    // 9: Single covering-index pass for all 4 audience breakdowns + attached cheatsheet_context count
     db.prepare(`
-      SELECT geo_country AS label, COUNT(*) AS cnt
+      SELECT
+        geo_country,
+        dvce_type,
+        br_family,
+        refr_medium,
+        COUNT(*) AS cnt,
+        SUM(CASE WHEN ctx_cheatsheet_version IS NOT NULL THEN 1 ELSE 0 END) AS ctx_cnt,
+        MAX(CASE WHEN ctx_cheatsheet_version IS NOT NULL THEN derived_tstamp END) AS ctx_last_seen
       FROM atomic_events
       WHERE event_date >= ?
-      GROUP BY geo_country
-      ORDER BY cnt DESC
-      LIMIT 8
-    `).bind(cutoffDate).all<LabelCountRow>(),
+      GROUP BY geo_country, dvce_type, br_family, refr_medium
+    `).bind(cutoffDate),
 
-    db.prepare(`
-      SELECT dvce_type AS label, COUNT(*) AS cnt
-      FROM atomic_events
-      WHERE event_date >= ?
-      GROUP BY dvce_type
-      ORDER BY cnt DESC
-      LIMIT 6
-    `).bind(cutoffDate).all<LabelCountRow>(),
-
-    db.prepare(`
-      SELECT br_family AS label, COUNT(*) AS cnt
-      FROM atomic_events
-      WHERE event_date >= ?
-      GROUP BY br_family
-      ORDER BY cnt DESC
-      LIMIT 6
-    `).bind(cutoffDate).all<LabelCountRow>(),
-
-    db.prepare(`
-      SELECT refr_medium AS label, COUNT(*) AS cnt
-      FROM atomic_events
-      WHERE event_date >= ?
-      GROUP BY refr_medium
-      ORDER BY cnt DESC
-      LIMIT 6
-    `).bind(cutoffDate).all<LabelCountRow>(),
-
+    // 10: Recent good events (uses idx_atomic_derived_tstamp descending index scan; LIMIT 15)
     db.prepare(`
       SELECT
         event_id, derived_tstamp, event, event_name, schema_uri,
@@ -317,20 +299,53 @@ export async function queryUsageOverview(
         search_term, search_result_count,
         interaction_action, interaction_parameter, bulk_action
       FROM atomic_events
-      WHERE event_date >= ?
+      WHERE derived_tstamp >= ?
       ORDER BY derived_tstamp DESC, collector_tstamp DESC
       LIMIT 15
-    `).bind(cutoffDate).all<RecentGoodRaw>(),
+    `).bind(cutoffDate),
 
+    // 11: Recent bad events (uses idx_bad_collector_tstamp descending index scan; LIMIT 15)
     db.prepare(`
       -- raw_payload_snippet stays in the database for debugging; it is never published.
       SELECT id, collector_tstamp, failure_type, schema_key, error_summary
       FROM bad_events
-      WHERE event_date >= ?
+      WHERE collector_tstamp >= ?
       ORDER BY collector_tstamp DESC
       LIMIT 15
-    `).bind(cutoffDate).all<RecentBadRaw>(),
+    `).bind(cutoffDate),
   ]);
+
+  const rollupsRes = batchResults[0] as D1Result<DailyRollupRow>;
+  const liveGoodTimelineRes = batchResults[1] as D1Result<TimelineLiveGoodRow>;
+  const liveBadTimelineRes = batchResults[2] as D1Result<TimelineBadRow>;
+  const topSearchesRes = batchResults[3] as D1Result<SearchRow>;
+  const zeroSearchesRes = batchResults[4] as D1Result<ZeroSearchRow>;
+  const topParamsRes = batchResults[5] as D1Result<ParamRow>;
+  const copiedFieldsRes = batchResults[6] as D1Result<LabelCountRow>;
+  const schemaGoodRes = batchResults[7] as D1Result<SchemaGoodRow>;
+  const schemaBadRes = batchResults[8] as D1Result<SchemaBadRow>;
+  const breakdownsRes = batchResults[9] as D1Result<BreakdownAndContextRow>;
+  const recentGoodRes = batchResults[10] as D1Result<RecentGoodRaw>;
+  const recentBadRes = batchResults[11] as D1Result<RecentBadRaw>;
+
+  const countryCounts = new Map<string, number>();
+  const deviceCounts = new Map<string, number>();
+  const browserCounts = new Map<string, number>();
+  const referrerCounts = new Map<string, number>();
+  let ctxGoodCount = 0;
+  let ctxLastSeen: string | null = null;
+
+  for (const row of breakdownsRes.results || []) {
+    const cnt = Number(row.cnt || 0);
+    addCount(countryCounts, row.geo_country || "XX", cnt);
+    addCount(deviceCounts, row.dvce_type || "Other", cnt);
+    addCount(browserCounts, row.br_family || "Other", cnt);
+    addCount(referrerCounts, row.refr_medium || "direct", cnt);
+    ctxGoodCount += Number(row.ctx_cnt || 0);
+    if (row.ctx_last_seen && (!ctxLastSeen || row.ctx_last_seen > ctxLastSeen)) {
+      ctxLastSeen = row.ctx_last_seen;
+    }
+  }
 
   // Merge historical daily_rollups with live same-day (and unrolled) rows
   const dailyMap = new Map<
@@ -455,7 +470,6 @@ export async function queryUsageOverview(
     schemaMap.set(row.schema_uri, entry);
   }
 
-  const ctxGoodCount = Number(contextSchemaRes?.cnt || 0);
   if (ctxGoodCount > 0) {
     const ctxEntry = schemaMap.get(CHEATSHEET_CONTEXT_URI) || {
       schemaUri: CHEATSHEET_CONTEXT_URI,
@@ -464,11 +478,8 @@ export async function queryUsageOverview(
       lastSeen: null,
     };
     ctxEntry.goodCount += ctxGoodCount;
-    if (
-      contextSchemaRes?.last_seen &&
-      (!ctxEntry.lastSeen || contextSchemaRes.last_seen > ctxEntry.lastSeen)
-    ) {
-      ctxEntry.lastSeen = contextSchemaRes.last_seen;
+    if (ctxLastSeen && (!ctxEntry.lastSeen || ctxLastSeen > ctxEntry.lastSeen)) {
+      ctxEntry.lastSeen = ctxLastSeen;
     }
     schemaMap.set(CHEATSHEET_CONTEXT_URI, ctxEntry);
   }
@@ -525,10 +536,10 @@ export async function queryUsageOverview(
     })),
     schemaMetrics: Array.from(schemaMap.values()),
     breakdowns: {
-      countries: (countriesRes.results || []).map((r) => ({ label: r.label || "XX", count: Number(r.cnt || 0) })),
-      devices: (devicesRes.results || []).map((r) => ({ label: r.label || "Other", count: Number(r.cnt || 0) })),
-      browsers: (browsersRes.results || []).map((r) => ({ label: r.label || "Other", count: Number(r.cnt || 0) })),
-      referrers: (referrersRes.results || []).map((r) => ({ label: r.label || "direct", count: Number(r.cnt || 0) })),
+      countries: topBreakdown(countryCounts, 8),
+      devices: topBreakdown(deviceCounts, 6),
+      browsers: topBreakdown(browserCounts, 6),
+      referrers: topBreakdown(referrerCounts, 6),
     },
     recentGood: (recentGoodRes.results || []).map((r) => ({
       event_id: r.event_id,

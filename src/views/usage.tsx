@@ -36,18 +36,18 @@ export function buildLocalFallbackOverview(localEvents: CapturedTP2Event[], wind
     let totalSearches = 0;
     let zeroResultSearches = 0;
 
-    const searchCounts: Record<string, { count: number; totalResults: number }> = {};
-    const zeroCounts: Record<string, number> = {};
-    const paramMap: Record<string, { category: string; expands: number; copies: number; docClicks: number; total: number }> = {};
-    const copiedMap: Record<string, number> = {};
-    const schemaGood: Record<string, { count: number; lastSeen: string }> = {};
-    const schemaBad: Record<string, number> = {};
+    const searchCounts = new Map<string, { count: number; totalResults: number }>();
+    const zeroCounts = new Map<string, number>();
+    const paramMap = new Map<string, { category: string; expands: number; copies: number; docClicks: number; total: number }>();
+    const copiedMap = new Map<string, number>();
+    const schemaGood = new Map<string, { count: number; lastSeen: string }>();
+    const schemaBad = new Map<string, number>();
 
     const recordGoodSchema = (uri: string, timestamp: string) => {
-        const existing = schemaGood[uri] || { count: 0, lastSeen: timestamp };
+        const existing = schemaGood.get(uri) || { count: 0, lastSeen: timestamp };
         existing.count += 1;
         if (timestamp > existing.lastSeen) existing.lastSeen = timestamp;
-        schemaGood[uri] = existing;
+        schemaGood.set(uri, existing);
     };
 
     for (let i = 0; i < localEvents.length; i += 1) {
@@ -55,7 +55,7 @@ export function buildLocalFallbackOverview(localEvents: CapturedTP2Event[], wind
         if (isBadLocalEvent(ev)) {
             badEvents += 1;
             if (ev.schemaUri) {
-                schemaBad[ev.schemaUri] = (schemaBad[ev.schemaUri] || 0) + 1;
+                schemaBad.set(ev.schemaUri, (schemaBad.get(ev.schemaUri) || 0) + 1);
             }
             continue;
         }
@@ -84,17 +84,17 @@ export function buildLocalFallbackOverview(localEvents: CapturedTP2Event[], wind
                 totalSearches += 1;
                 const term = data.search_term;
                 const resCount = Number(data.result_count || 0);
-                const prev = searchCounts[term] || { count: 0, totalResults: 0 };
+                const prev = searchCounts.get(term) || { count: 0, totalResults: 0 };
                 prev.count += 1;
                 prev.totalResults += resCount;
-                searchCounts[term] = prev;
+                searchCounts.set(term, prev);
                 if (data.is_zero_result) {
                     zeroResultSearches += 1;
-                    zeroCounts[term] = (zeroCounts[term] || 0) + 1;
+                    zeroCounts.set(term, (zeroCounts.get(term) || 0) + 1);
                 }
             } else if (ev.eventName === 'parameter_interaction' && typeof data.parameter_name === 'string') {
                 const param = data.parameter_name;
-                const prev = paramMap[param] || {
+                const prev = paramMap.get(param) || {
                     category: String(data.category_title || 'General'),
                     expands: 0,
                     copies: 0,
@@ -105,10 +105,10 @@ export function buildLocalFallbackOverview(localEvents: CapturedTP2Event[], wind
                 if (data.action === 'copy_value') prev.copies += 1;
                 if (data.action === 'doc_click') prev.docClicks += 1;
                 prev.total += 1;
-                paramMap[param] = prev;
+                paramMap.set(param, prev);
 
                 if (typeof data.copied_field === 'string' && data.copied_field) {
-                    copiedMap[data.copied_field] = (copiedMap[data.copied_field] || 0) + 1;
+                    copiedMap.set(data.copied_field, (copiedMap.get(data.copied_field) || 0) + 1);
                 }
             }
         }
@@ -136,28 +136,31 @@ export function buildLocalFallbackOverview(localEvents: CapturedTP2Event[], wind
         dailyTimeline: goodEvents + badEvents > 0
             ? [{ date: today, good: goodEvents, bad: badEvents, pageViews, pagePings, unstruct: unstructEvents }]
             : [],
-        topSearches: Object.keys(searchCounts)
-            .map((term) => ({
+        topSearches: Array.from(searchCounts.entries())
+            .map(([term, stats]) => ({
                 term,
-                count: searchCounts[term].count,
-                avgResults: Number((searchCounts[term].totalResults / searchCounts[term].count).toFixed(1)),
+                count: stats.count,
+                avgResults: Number((stats.totalResults / stats.count).toFixed(1)),
             }))
             .sort((a, b) => b.count - a.count),
-        zeroResultSearches: Object.keys(zeroCounts)
-            .map((term) => ({ term, count: zeroCounts[term] }))
+        zeroResultSearches: Array.from(zeroCounts.entries())
+            .map(([term, count]) => ({ term, count }))
             .sort((a, b) => b.count - a.count),
-        topParameters: Object.keys(paramMap)
-            .map((parameter) => ({ parameter, ...paramMap[parameter] }))
+        topParameters: Array.from(paramMap.entries())
+            .map(([parameter, stats]) => ({ parameter, ...stats }))
             .sort((a, b) => b.total - a.total),
-        topCopiedFields: Object.keys(copiedMap)
-            .map((field) => ({ field, count: copiedMap[field] }))
+        topCopiedFields: Array.from(copiedMap.entries())
+            .map(([field, count]) => ({ field, count }))
             .sort((a, b) => b.count - a.count),
-        schemaMetrics: SCHEMA_CATALOG.map((entry) => ({
-            schemaUri: entry.uri,
-            goodCount: schemaGood[entry.uri]?.count || 0,
-            badCount: schemaBad[entry.uri] || 0,
-            lastSeen: schemaGood[entry.uri]?.lastSeen || null,
-        })),
+        schemaMetrics: SCHEMA_CATALOG.map((entry) => {
+            const good = schemaGood.get(entry.uri);
+            return {
+                schemaUri: entry.uri,
+                goodCount: good ? good.count : 0,
+                badCount: schemaBad.get(entry.uri) || 0,
+                lastSeen: good ? good.lastSeen : null,
+            };
+        }),
         breakdowns: {
             countries: goodEvents > 0 ? [{ label: 'LOCAL', count: goodEvents }] : [],
             devices: goodEvents > 0 ? [{ label: 'Browser Session', count: goodEvents }] : [],
