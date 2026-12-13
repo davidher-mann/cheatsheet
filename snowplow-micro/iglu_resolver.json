@@ -1,0 +1,32 @@
+{
+  "schema": "iglu:com.snowplowanalytics.iglu/resolver-config/jsonschema/1-0-2",
+  "data": {
+    "cacheSize": 500,
+    "repositories": [
+      {
+        "name": "Local Embedded Iglu Registry (digital.hermann)",
+        "priority": 0,
+        "vendorPrefixes": [
+          "digital.hermann"
+        ],
+        "connection": {
+          "embedded": {
+            "path": "/config/iglu-client-embedded"
+          }
+        }
+      },
+      {
+        "name": "Iglu Central",
+        "priority": 1,
+        "vendorPrefixes": [
+          "com.snowplowanalytics"
+        ],
+        "connection": {
+          "http": {
+            "uri": "http://iglucentral.com"
+          }
+        }
+      }
+    ]
+  }
+}

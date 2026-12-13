@@ -1,6 +1,7 @@
 import React from 'react';
 import { Switch, Route } from 'react-router-dom';
 import Home from './home';
+import Usage from './usage';
 import Decode from './decode';
 import NoMatch from './no_match';
 
@@ -11,6 +12,9 @@ const App = () => (
         </Route>
         <Route exact path="/decode">
             <Decode />
+        </Route>
+        <Route exact path="/usage">
+            <Usage />
         </Route>
         <Route path="*">
             <NoMatch />

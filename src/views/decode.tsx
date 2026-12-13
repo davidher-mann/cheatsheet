@@ -8,6 +8,7 @@ import { isActiveSearch } from '../utils/filterCheatsheet';
 import igluCentralVendors from '../modules/iglu-central-vendors.json';
 import { parameterLink, withSearchParam } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
+import { trackRoutePageView, updateCheatsheetContext } from '../tracking/snowplow';
 
 import Header from '../components/header';
 import Footer from '../components/footer';
@@ -26,7 +27,7 @@ export const EXAMPLE_REQUEST = 'https://collector.example.com/i?e=pv'
     + '&eid=606adff6-9ccc-41f4-8807-db8fdb600df8&dtm=1733990400000&stm=1733990400123';
 
 // Where a request handed over from the search waits: router state lives in history.state, never in
-// the URL, so the payload can't reach analytics through the address (the page loads GTM).
+// the URL, so the payload can't be shared, bookmarked or logged with the address.
 export type DecodeLocationState = { input?: string } | undefined;
 
 type Outcome = { result?: DecodeResult; error?: string };
@@ -393,7 +394,10 @@ const Decode = () => {
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
     const [toast, setToast] = useState<{ text: string; isError: boolean; id: number } | undefined>();
 
-    useEffect(() => applyTheme(theme), [theme]);
+    useEffect(() => {
+        applyTheme(theme);
+        updateCheatsheetContext({ theme });
+    }, [theme]);
 
     useEffect(() => {
         const previousTitle = document.title;
@@ -407,6 +411,12 @@ const Decode = () => {
             document.title = previousTitle;
             if (canonical && previousCanonical) canonical.setAttribute('href', previousCanonical);
         };
+    }, []);
+
+    // Usage tracking: that the page was opened, and nothing else. What is pasted or decoded here is
+    // never tracked: no event carries the field's content, a count of it, or anything derived from it.
+    useEffect(() => {
+        trackRoutePageView('decode', TITLE);
     }, []);
 
     // Wide screens focus the decoder's field, not the header search (see SearchBar's autoFocus), so

@@ -1,0 +1,57 @@
+import { bindings, defineConfig, triggers } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+const D1_DATABASE_NAME = "snowplow-cheatsheet-db";
+// The database `cf dev` uses on this machine. `cf d1 migrations apply --local` only takes a
+// database ID, so the local database gets a fixed one (not a real database: zeros on purpose).
+// A deployed Worker finds its database by name. scripts/migrate.mjs reads both constants.
+const LOCAL_D1_DATABASE_ID = "00000000-0000-4000-8000-000000000000";
+
+export default defineConfig(({ mode }) => ({
+  worker: {
+    name: "snowplow-cheatsheet",
+    compatibilityDate: "2026-12-13",
+    entrypoint,
+    assets: {
+      notFoundHandling: "single-page-application",
+      runWorkerFirst: [
+        "/t/*",
+        "/i",
+        "/com.snowplowanalytics.snowplow/*",
+        "/api/*",
+      ],
+    },
+    env: {
+      DB: bindings.d1(
+        mode === "development"
+          ? { name: D1_DATABASE_NAME, id: LOCAL_D1_DATABASE_ID }
+          : { name: D1_DATABASE_NAME }
+      ),
+      ASSETS: bindings.assets(),
+      // Per client: 120 collector requests a minute. The page sends about 6 a minute while it is
+      // open (page pings) plus one per interaction.
+      COLLECTOR_RATE_LIMIT: bindings.rateLimit({
+        namespace: "1001",
+        simple: { limit: 120, period: 60 },
+      }),
+    },
+    triggers: [
+      triggers.scheduled({ schedule: "0 * * * *" }),
+    ],
+    observability: {
+      enabled: true,
+      headSamplingRate: 1,
+      logs: {
+        enabled: true,
+        headSamplingRate: 1,
+        persist: true,
+        invocationLogs: true,
+      },
+      traces: {
+        enabled: true,
+        headSamplingRate: 0.2,
+        persist: true,
+      },
+    },
+  },
+}));

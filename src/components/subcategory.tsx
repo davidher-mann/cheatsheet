@@ -7,8 +7,17 @@ import CopyLinkButton from './copyLinkButton';
 import { isActiveSearch, matchingColumnName, parseQuery } from '../utils/filterCheatsheet';
 import { ChevronRightIcon, ExternalLinkIcon } from './icons';
 import useBus from 'use-bus';
+import { trackParameterInteraction } from '../tracking/snowplow';
+import { ParameterAction } from '../tracking/schemas';
 
-const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryModel; query?: string }) => {
+type Props = {
+    // Title of the category the parameter belongs to; only the usage tracking needs it.
+    categoryTitle: string;
+    subcategory: SubcategoryModel;
+    query?: string;
+};
+
+const Subcategory = ({ categoryTitle, subcategory, query = '' }: Props) => {
     const [isVisible, setIsVisible] = useState(false);
     // Only a parameter the user opened by hand gets the outline; "expand all"
     // and search open many at once, where outlines would stack up.
@@ -25,6 +34,23 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
             if (name) rowHighlights[label] = name;
         }
     }
+
+    // Only what the visitor does by hand is tracked: "expand all" and a search open parameters too,
+    // but those are tracked as a bulk action and a search.
+    const track = (action: ParameterAction, copiedField?: string) => trackParameterInteraction({
+        action,
+        category_title: categoryTitle,
+        parameter_name: subcategory.parameter,
+        subcategory_title: subcategory.title,
+        copied_field: copiedField,
+    });
+
+    const toggle = () => {
+        const nextVisible = !isVisible;
+        setIsVisible(nextVisible);
+        setOpenedByUser(nextVisible);
+        track(nextVisible ? 'expand' : 'collapse');
+    };
 
     useBus('ui/expand', () => { setIsVisible(true); setOpenedByUser(false); });
     useBus('ui/collapse', () => { setIsVisible(false); setOpenedByUser(false); });
@@ -46,7 +72,7 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
             <h3>
                 <button
                     type="button"
-                    onClick={() => { setIsVisible(!isVisible); setOpenedByUser(!isVisible); }}
+                    onClick={toggle}
                     aria-expanded={isVisible}
                     aria-controls={panelId}
                     // Collapsed, the last header is the card's bottom edge: round it like the card, or the card
@@ -74,12 +100,13 @@ const Subcategory = ({ subcategory, query = '' }: { subcategory: SubcategoryMode
                 <p className="mb-3 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
                     <Highlight text={subcategory.description} query={search.text} />
                 </p>
-                <InfoTable table={subcategory.table} query={search.text} rowHighlights={rowHighlights} />
+                <InfoTable table={subcategory.table} query={search.text} rowHighlights={rowHighlights} onCopyCell={rowLabel => track('copy_value', rowLabel)} />
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mt-2.5">
                     <a
                         href={subcategory.link}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => track('doc_click')}
                         className="inline-flex items-center gap-1 text-xs font-medium rounded text-primary-700 hover:text-primary-900 hover:underline dark:text-primary-300 dark:hover:text-primary-200"
                     >
                         Snowplow docs

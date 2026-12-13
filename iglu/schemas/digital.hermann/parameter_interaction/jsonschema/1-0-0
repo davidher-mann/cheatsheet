@@ -1,0 +1,56 @@
+{
+  "$schema": "http://iglucentral.com/schemas/com.snowplowanalytics.self-desc/schema/jsonschema/1-0-0#",
+  "description": "Self-describing event fired when a visitor interacts with a Snowplow parameter entry",
+  "self": {
+    "vendor": "digital.hermann",
+    "name": "parameter_interaction",
+    "format": "jsonschema",
+    "version": "1-0-0"
+  },
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "Type of interaction performed on the parameter",
+      "enum": [
+        "expand",
+        "collapse",
+        "copy_value",
+        "doc_click"
+      ]
+    },
+    "category_title": {
+      "type": "string",
+      "description": "Parent category title from the cheatsheet",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "parameter_name": {
+      "type": "string",
+      "description": "Snowplow Tracker Protocol parameter key (e.g. e, eid, ue_px, cx)",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "subcategory_title": {
+      "type": "string",
+      "description": "Human-readable parameter title",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "copied_field": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Row label copied from the info table (e.g. parameter, column_name, example value)",
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "action",
+    "category_title",
+    "parameter_name",
+    "subcategory_title"
+  ],
+  "additionalProperties": false
+}

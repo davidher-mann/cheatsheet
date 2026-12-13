@@ -1,0 +1,14 @@
+services:
+  snowplow-micro:
+    image: snowplow/snowplow-micro:2.2.0
+    ports:
+      - "9090:9090"
+    command:
+      - "--collector-config"
+      - "/config/micro.conf"
+      - "--iglu"
+      - "/config/iglu_resolver.json"
+    volumes:
+      - ./micro.conf:/config/micro.conf:ro
+      - ./iglu_resolver.json:/config/iglu_resolver.json:ro
+      - ../iglu/schemas:/config/iglu-client-embedded/schemas:ro

@@ -2,8 +2,14 @@
 
 # dependencies
 /node_modules
+/worker/node_modules
 /.pnp
 .pnp.js
+
+# cloudflare build output
+/worker/.cloudflare
+/worker/.wrangler
+/worker/dist
 
 # testing
 /coverage

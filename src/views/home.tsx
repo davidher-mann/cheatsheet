@@ -10,6 +10,12 @@ import { formatCheckDate } from '../utils/formatCheckDate';
 import { looksLikeRequest } from '../utils/decode/decode';
 import { readSearchParam, withSearchParam } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
+import {
+    trackBulkAction,
+    trackCheatsheetSearch,
+    trackRoutePageView,
+    updateCheatsheetContext,
+} from '../tracking/snowplow';
 
 import Header from '../components/header';
 import Categories from '../components/categories';
@@ -24,13 +30,20 @@ const countParameters = (categories: Category[]) =>
 
 const TOTAL_PARAMETERS = countParameters(json);
 
+const countCategories = (categories: Category[]) =>
+    categories.filter(category => category.content.some(subcategory => subcategory.table.length > 0)).length;
+
+// A search is tracked once the visitor has stopped typing for this long, not on every keystroke.
+const SEARCH_TRACK_DELAY_MS = 650;
+
 const toolbarButton = "inline-flex items-center gap-1.5 px-2.5 h-8 text-sm font-medium text-gray-600 rounded-lg hover:text-gray-900 hover:bg-gray-200/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors";
 
 // The search lives in the URL as ?q=, so a search can be shared as a link and the page can be added
 // to a browser as a search engine (public/opensearch.xml). A pasted tracker request never does:
-// the page loads Google Tag Manager, so the URL can reach analytics, and a payload carries user IDs,
-// session IDs and page URLs. It stays in the field, and the page offers to decode it instead.
-// If public/index.html stripped a request from ?q= before GTM loaded, consume it once here.
+// a URL gets shared, bookmarked and logged, and a payload carries user IDs, session IDs and page
+// URLs. It stays in the field, and the page offers to decode it instead. It never becomes the
+// search query either, so the usage tracking below never sees it.
+// If public/index.html stripped a request from ?q= before load, consume it once here.
 const consumeInitialRequest = (): string => {
     const win = window as unknown as { __initialRequest?: string };
     const stashed = win.__initialRequest ?? '';
@@ -49,7 +62,10 @@ const Home = () => {
     const [searchPanelOpen, setSearchPanelOpen] = useState(false);
     const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
-    useEffect(() => applyTheme(theme), [theme]);
+    useEffect(() => {
+        applyTheme(theme);
+        updateCheatsheetContext({ theme });
+    }, [theme]);
 
     // Filtering redraws many elements, so short queries wait for a typing pause
     // instead of re-rendering on every keystroke. Operator queries wait too, including while the
@@ -104,12 +120,39 @@ const Home = () => {
     // While the search panel still offers a way to finish the search ("column:con" → contexts_…),
     // "No parameters match" would only report a half-typed name: hold it back until the panel closes.
     const awaitingPick = searchPanelOpen && searching && matches === 0;
-    const clearSearch = () => setInput('');
+    const clearSearch = () => {
+        setInput('');
+        trackBulkAction('clear_search');
+    };
+
+    // Usage tracking. The context entity sent with every event describes the page as it is now;
+    // it is set before the page view, and a search from the URL is already part of it.
+    const activeFilterLength = searching ? query.length : 0;
+    useEffect(() => {
+        updateCheatsheetContext({
+            view: 'cheatsheet',
+            active_filter_length: activeFilterLength,
+            visible_parameter_count: matches,
+        });
+    }, [activeFilterLength, matches]);
+
+    useEffect(() => {
+        trackRoutePageView('cheatsheet', 'Snowplow Tracker Protocol Cheat Sheet');
+    }, []);
+
+    // A half-typed operator ("column:con", while the panel still offers names) is not a search yet.
+    useEffect(() => {
+        if (!searching || awaitingPick) return;
+        const categories = countCategories(cheatsheet);
+        const timer = window.setTimeout(() => trackCheatsheetSearch(query, matches, categories), SEARCH_TRACK_DELAY_MS);
+        return () => window.clearTimeout(timer);
+    }, [query, searching, awaitingPick, matches, cheatsheet]);
+
     const request = looksLikeRequest(input);
     // Router state, not the URL: see comment above.
     const openDecoder = (raw: string = input) => {
         const state: DecodeLocationState = { input: raw.trim() };
-        clearSearch();
+        setInput('');
         history.push('/decode', state);
     };
     // A value picked from the suggestions (or submitted with Enter) is a finished search: show it
@@ -130,7 +173,7 @@ const Home = () => {
                 search={input}
                 onSearch={search}
                 onClearSearch={clearSearch}
-                onHomeClick={clearSearch}
+                onHomeClick={() => setInput('')}
                 onSearchPanelOpenChange={setSearchPanelOpen}
                 theme={theme}
                 onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -185,11 +228,11 @@ const Home = () => {
                             : <><span className="font-medium text-gray-900 dark:text-gray-100 tabular-nums">{TOTAL_PARAMETERS}</span> parameters in {json.length} categories<span aria-hidden="true"> · <span className="font-semibold text-primary-700 dark:text-primary-300">*</span> required</span></>}
                     </p>
                     {matches > 0 && <div className="flex items-center gap-1 -mx-2.5 sm:mx-0 sm:-mr-2.5">
-                        <button type="button" onClick={() => dispatch('ui/expand')} className={toolbarButton}>
+                        <button type="button" onClick={() => { dispatch('ui/expand'); trackBulkAction('expand_all'); }} className={toolbarButton}>
                             <ExpandIcon className="size-4" />
                             Expand all
                         </button>
-                        <button type="button" onClick={() => dispatch('ui/collapse')} className={toolbarButton}>
+                        <button type="button" onClick={() => { dispatch('ui/collapse'); trackBulkAction('collapse_all'); }} className={toolbarButton}>
                             <CollapseIcon className="size-4" />
                             Collapse all
                         </button>
