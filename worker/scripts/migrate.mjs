@@ -53,7 +53,7 @@ function remoteDatabaseId() {
   // --name searches; only an exact match is the right database.
   const matches = (Array.isArray(databases) ? databases : []).filter((database) => database.name === name);
   if (matches.length !== 1 || !UUID.test(matches[0].uuid ?? "")) {
-    fail(`Found ${matches.length} D1 databases named "${name}". Create it with \`npx cf d1 create ${name}\`, or pass the database ID: npm run db:migrate:remote -- <DATABASE_ID>`);
+    fail(`Found ${matches.length} D1 databases named "${name}". Create it with \`npx cf d1 create --name ${name}\`, or pass the database ID: npm run db:migrate:remote -- <DATABASE_ID>`);
   }
   return matches[0].uuid;
 }
