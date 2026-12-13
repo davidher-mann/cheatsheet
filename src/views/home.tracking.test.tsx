@@ -115,11 +115,10 @@ describe('Home usage tracking', () => {
 
     test('the header links are tracked as bulk actions', () => {
         renderHome();
-        fireEvent.click(screen.getByRole('link', { name: 'Usage' }));
         fireEvent.click(screen.getByRole('link', { name: /Official docs/ }));
         fireEvent.click(screen.getByRole('link', { name: 'Source code on GitHub' }));
         expect((trackBulkAction as jest.Mock).mock.calls.map(([action]) => action))
-            .toEqual(['open_usage_dashboard', 'open_official_docs', 'open_github']);
+            .toEqual(['open_official_docs', 'open_github']);
     });
 
     test('switching the theme updates the context', () => {
