@@ -33,7 +33,7 @@ const Header = ({ search, onSearch, onClearSearch, onHomeClick, onSearchPanelOpe
                         <Logo className="w-auto h-5 text-gray-600 shrink-0 dark:text-gray-300" aria-hidden="true" />
                     </span>
                 </Link>
-                {/* The credit needs room next to five links: from md, and not between lg and xl, where the search sits in the same row. */}
+                {/* The credit needs room next to the links (five once Usage is back): from md, and not between lg and xl, where the search sits in the same row. */}
                 <span className="hidden h-8 border-l border-gray-200 md:block lg:hidden xl:block dark:border-gray-800" aria-hidden="true" />
                 <a
                     href="https://www.hermann.digital/?utm_source=snowplow-cheatsheet&utm_medium=referral&utm_content=header"
@@ -61,14 +61,6 @@ const Header = ({ search, onSearch, onClearSearch, onHomeClick, onSearchPanelOpe
                 >
                     Decode
                 </NavLink>
-                <Link
-                    to="/usage"
-                    onClick={() => trackBulkAction('open_usage_dashboard')}
-                    title="How this page is used, measured with Snowplow tracking"
-                    className="items-center hidden h-9 px-3 text-sm font-medium text-gray-600 rounded-lg sm:inline-flex hover:text-gray-900 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800 transition-colors"
-                >
-                    Usage
-                </Link>
                 <a
                     href="https://docs.snowplow.io/docs/fundamentals/canonical-event/"
                     target="_blank"
