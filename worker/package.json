@@ -9,8 +9,8 @@
     "deploy": "cf deploy",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "db:migrate:local": "cf d1 migrations apply snowplow-cheatsheet-db --local --dir migrations",
-    "db:migrate:remote": "cf d1 migrations apply snowplow-cheatsheet-db --dir migrations"
+    "db:migrate:local": "node scripts/migrate.mjs local",
+    "db:migrate:remote": "node scripts/migrate.mjs remote"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.0",
