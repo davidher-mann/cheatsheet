@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
-import Decode, { EXAMPLE_REQUEST, highlightJson, igluCentral } from './decode';
+import Decode, { EXAMPLE_REQUEST, clearSchemaCache, highlightJson, igluCentral } from './decode';
 
 // use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
 jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
@@ -65,6 +65,7 @@ describe('Show schema', () => {
     beforeEach(() => {
         jest.useFakeTimers();
         window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as any;
+        clearSchemaCache();
         fetchMock.mockReset();
         (global as any).fetch = fetchMock;
     });
@@ -103,22 +104,58 @@ describe('Show schema', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    test('says when a version is not in Iglu Central, or when loading fails', async () => {
+    test('says when a version is not in Iglu Central, or when loading fails, and retries on click', async () => {
         fetchMock.mockResolvedValueOnce({ ok: false, status: 404, text: async () => '404: Not Found' });
-        const { unmount } = openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/9-9-9'));
+        const { unmount } = openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0'));
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
         expect(screen.getByText('This version is not in Iglu Central.')).toBeInTheDocument();
         unmount();
+
+        clearSchemaCache();
         fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/8-8-8'));
+        fetchMock.mockResolvedValueOnce({ ok: false, status: 500, text: async () => 'Server Error' });
+        fetchMock.mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{"description":"Recovered schema"}' });
+        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0'));
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
         expect(screen.getByText(/Could not load the schema/)).toBeInTheDocument();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+        expect(screen.getByText(/Could not load the schema/)).toBeInTheDocument();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+        expect(screen.getByText('Recovered schema')).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    test('drops a late schema response if the component unmounts while loading', async () => {
+        let resolveFetch!: (value: unknown) => void;
+        fetchMock.mockReturnValueOnce(new Promise(resolve => { resolveFetch = resolve; }));
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const { unmount } = openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0'));
+        fireEvent.click(screen.getByRole('button', { name: 'Show schema' }));
+        expect(screen.getByText(/Loading the schema/)).toBeInTheDocument();
+        unmount();
+        await act(async () => {
+            resolveFetch({ ok: true, status: 200, text: async () => '{"description":"Late"}' });
+        });
+        expect(errorSpy).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
+    });
+
+    test('works for a self-describing event and copies JSON data and schema via Copy buttons', async () => {
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        Object.assign(navigator, { clipboard: { writeText } });
+        fetchMock.mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{"description":"Link click","type":"object"}' });
+        openDecode(POST_BODY);
+        const ueCard = events()[1];
+        await act(async () => { fireEvent.click(within(ueCard).getByRole('button', { name: 'Copy JSON data' })); });
+        expect(writeText).toHaveBeenLastCalledWith('{\n  "targetUrl": "https://snowplow.io"\n}');
+        await act(async () => { fireEvent.click(within(ueCard).getByRole('button', { name: 'Show schema' })); });
+        await act(async () => { fireEvent.click(within(ueCard).getByRole('button', { name: 'Copy JSON Schema' })); });
+        expect(writeText).toHaveBeenLastCalledWith('{\n  "description": "Link click",\n  "type": "object"\n}');
     });
 
     test('starts closed again when the input changes to another schema', async () => {
         fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => '{"description":"First schema"}' });
-        // A version no other test fetched: fetched schemas are cached for the visit.
-        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/7-7-7'));
+        openDecode(entity('iglu:com.snowplowanalytics.snowplow/web_page/jsonschema/1-0-0'));
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show schema' })); });
         expect(screen.getByText('First schema')).toBeInTheDocument();
         fireEvent.change(textarea(), { target: { value: entity('iglu:com.snowplowanalytics.snowplow/client_session/jsonschema/1-0-2') } });
@@ -244,47 +281,55 @@ describe('Decode page', () => {
         expect(url).toBe('/decode');
     });
 
-    test('sets the page title and restores it when leaving', () => {
+    test('sets the page title and canonical URL, and restores them when leaving', () => {
         document.title = 'Cheat sheet';
-        const { unmount } = open();
-        expect(document.title).toBe('Decode a tracker request · Tracker Protocol cheat sheet');
-        unmount();
-        expect(document.title).toBe('Cheat sheet');
+        const canonical = document.createElement('link');
+        canonical.rel = 'canonical';
+        canonical.href = 'https://example.com/';
+        document.head.appendChild(canonical);
+        try {
+            const { unmount } = open();
+            expect(document.title).toBe('Decode a tracker request · Tracker Protocol cheat sheet');
+            expect(canonical.getAttribute('href')).toBe('https://example.com/decode');
+            unmount();
+            expect(document.title).toBe('Cheat sheet');
+            expect(canonical.getAttribute('href')).toBe('https://example.com/');
+        } finally {
+            canonical.remove();
+        }
     });
 
-    test('the header search opens the cheat sheet on the home page after a typing pause', () => {
-        open();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Search parameters' }), { target: { value: 'column:page_url' } });
-        expect(url).toBe('/decode');
-        act(() => { jest.advanceTimersByTime(300); });
-        expect(url).toBe('/?q=column:page_url');
-    });
-
-    test('the header search waits while an operator is still being completed', () => {
-        open();
+    test('the header search stays on /decode while typing and opens the cheat sheet on Enter or suggestion pick', () => {
+        open(EXAMPLE_REQUEST);
         const search = screen.getByRole('combobox', { name: 'Search parameters' });
-        // "par" could become "parameter:": no jump to the home page in the middle of typing it.
-        fireEvent.change(search, { target: { value: 'par' } });
-        act(() => { jest.advanceTimersByTime(1000); });
-        expect(url).toBe('/decode');
-        fireEvent.change(search, { target: { value: 'parameter:' } });
-        act(() => { jest.advanceTimersByTime(1000); });
-        expect(url).toBe('/decode');
-        // The panel offers column names: "column:con" finds nothing yet, so it waits for a pick.
-        fireEvent.change(search, { target: { value: 'column:con' } });
-        act(() => { jest.advanceTimersByTime(1000); });
-        expect(url).toBe('/decode');
-        expect(screen.getByRole('listbox')).toBeInTheDocument();
-        // Clicking into the decoder doesn't release it.
+        // Typing (even prefixes that match an exact parameter like parameter:p, or plain text) never jumps away.
+        ['pa', 'par', 'parameter:', 'parameter:p', 'column:con', 'column:page_url'].forEach(typed => {
+            fireEvent.change(search, { target: { value: typed } });
+            act(() => { jest.advanceTimersByTime(1000); });
+            expect(url).toBe('/decode');
+        });
+        // Clicking into the decoder does not trigger navigation either.
         fireEvent.blur(search);
         act(() => { jest.advanceTimersByTime(1000); });
         expect(url).toBe('/decode');
+        // Pressing Enter submits the search.
+        act(() => { search.focus(); });
+        fireEvent.keyDown(search, { key: 'Enter' });
+        expect(url).toBe('/?q=column:page_url');
     });
 
-    test('"par " with a space is a plain search, as the search field sees it', () => {
+    test('Enter submits a zero-match operator query and a spaced plain search from the header', () => {
+        const first = open();
+        const search1 = screen.getByRole('combobox', { name: 'Search parameters' });
+        fireEvent.change(search1, { target: { value: 'column:unknown_col' } });
+        fireEvent.keyDown(search1, { key: 'Enter' });
+        expect(url).toBe('/?q=column:unknown_col');
+        first.unmount();
+
         open();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Search parameters' }), { target: { value: 'par ' } });
-        act(() => { jest.advanceTimersByTime(300); });
+        const search2 = screen.getByRole('combobox', { name: 'Search parameters' });
+        fireEvent.change(search2, { target: { value: 'par ' } });
+        fireEvent.keyDown(search2, { key: 'Enter' });
         expect(url).toBe('/?q=par');
     });
 
@@ -311,20 +356,26 @@ describe('Decode page', () => {
         expect(screen.getByText(/Input starts like JSON but is not valid JSON/)).toBeInTheDocument();
     });
 
-    test('editing a handed-over request drops it from router state, so Back does not bring it back', () => {
+    test('consumes a handed-over request and immediately drops it from router state', () => {
         open(EXAMPLE_REQUEST);
-        expect(state).toEqual({ input: EXAMPLE_REQUEST });
-        fireEvent.change(textarea(), { target: { value: 'e=pv&tv=1' } });
-        act(() => { jest.advanceTimersByTime(300); });
+        expect(textarea().value).toBe(EXAMPLE_REQUEST);
+        expect(events()).toHaveLength(1);
         expect(state).toBeUndefined();
         expect(url).toBe('/decode');
     });
 
-    test('shows a decoded empty object as {} and a page title "see entities" as text', () => {
-        open('e=pv&co=%7B%7D&page=see%20entities&eid=1&aid=a&p=web&tv=1');
-        expect(screen.getByText('{}')).toBeInTheDocument();
+    test('does not show fake pointers or split malformed numeric JSON as dimensions', () => {
+        open('e=ue&ue_pr=see%20self_describing_event&co=%7B%22a%22%3A1%2C%22b%22%3A2%7D&page=see%20entities&eid=1&aid=a&p=web&tv=1');
+        expect(screen.getByText('see self_describing_event')).toBeInTheDocument();
+        expect(screen.getByText('{"a":1,"b":2}')).toBeInTheDocument();
         expect(screen.getByText('see entities')).toBeInTheDocument();
+        expect(screen.queryByText(/Self-describing event, below/)).not.toBeInTheDocument();
         expect(screen.queryByText(/Entities, below/)).not.toBeInTheDocument();
+    });
+
+    test('does not duplicate identical decoded and raw values in POST events', () => {
+        open(JSON.stringify({ e: 'pv', co: '{}', eid: '1', aid: 'a', p: 'web', tv: '1' }));
+        expect(screen.getAllByText('{}')).toHaveLength(1);
     });
 
     test('an empty entity list says so instead of pointing at a missing section', () => {

@@ -51,6 +51,26 @@
       })();
     </script>
 
+    <!-- Strip a pasted tracker request from ?q= before the app or analytics loads, so payloads never reach the URL or tracking. -->
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var q = (params.get('q') || '').trim();
+          if (!q) return;
+          var looksLike = q.charAt(0) === '{' || q.charAt(0) === '['
+            || /^["']?https?:\/\/\S+\?\S*=/i.test(q)
+            || /^(?:GET|POST)\s+\//i.test(q)
+            || (q.match(/(?:^|[?&\s"'])(?:e|eid|aid|p|tv|tna|duid|tnuid|uid|vid|sid|ip|url|ua|page|refr|cookie|lang|cd|cs|ds|res|vp|cx|co|ue_px|ue_pr|dtm|stm|ttm|tz)=/g) || []).length >= 2;
+          if (!looksLike) return;
+          if (window.location.pathname === '/') window.__initialRequest = q;
+          params.delete('q');
+          var next = params.toString().replace(/%3A/gi, ':');
+          window.history.replaceState(window.history.state, '', window.location.pathname + (next ? '?' + next : '') + window.location.hash);
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- First-party, cookieless Snowplow tracking is initialized in src/tracking/snowplow.ts -->
   </head>
   <body>

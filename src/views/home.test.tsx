@@ -221,9 +221,38 @@ describe('Home search in the URL', () => {
     });
 
     test('a request reached by Back or Forward leaves the URL too', () => {
-        open('/');
+        open('/?q=timestamp');
         act(() => { push(`/?q=${encodeURIComponent(REQUEST)}`); });
         expect(field().value).toBe(REQUEST);
         expect(url).toBe('/');
+    });
+
+    test('a collector URL without e= stays out of the URL, and Enter opens /decode', () => {
+        const noEvent = 'https://collector.example.com/i?aid=web&tv=js-4.1.0&duid=85094061-f702-4b62-a46d-20f7226b4741';
+        open('/');
+        fireEvent.change(field(), { target: { value: noEvent } });
+        expect(url).toBe('/');
+        expect(screen.getByText('This looks like a tracker request.')).toBeInTheDocument();
+        fireEvent.keyDown(field(), { key: 'Enter' });
+        expect(url).toBe('/decode');
+        expect(state).toEqual({ input: noEvent });
+    });
+
+    test('clicking the header logo clears a pasted request on the home page', () => {
+        open('/');
+        fireEvent.change(field(), { target: { value: REQUEST } });
+        expect(screen.getByText('This looks like a tracker request.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('link', { name: /home/i }));
+        expect(field().value).toBe('');
+        expect(screen.queryByText('This looks like a tracker request.')).not.toBeInTheDocument();
+    });
+
+    test('consumes a request stashed before GTM loaded', () => {
+        (window as unknown as { __initialRequest?: string }).__initialRequest = REQUEST;
+        open('/');
+        expect(field().value).toBe(REQUEST);
+        expect(url).toBe('/');
+        expect((window as unknown as { __initialRequest?: string }).__initialRequest).toBeUndefined();
+        expect(screen.getByText('This looks like a tracker request.')).toBeInTheDocument();
     });
 });

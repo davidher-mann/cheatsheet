@@ -325,6 +325,11 @@ const SearchBar = ({ value, onChange, onClear, onPanelOpenChange, autoFocus = tr
                         // or completes the operator when the text itself finds nothing.
                         event.preventDefault();
                         pick(textOption ?? options[0]);
+                    } else if (event.key === 'Enter' && value.trim() && (!typedOperator || typedOperator.value !== '')) {
+                        // Submit what is typed as-is (e.g. from /decode, or an operator query with no suggestions).
+                        event.preventDefault();
+                        closeHint();
+                        onChange(value, true);
                     }
                 }}
                 className="w-full h-10 text-sm text-gray-900 placeholder-gray-400 bg-gray-100 border-transparent rounded-lg pl-9 pr-10 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500 dark:border-gray-800 focus:bg-white dark:focus:bg-gray-950 focus:border-primary-700 dark:focus:border-primary-400 focus:ring-2 focus:ring-primary-500/20 focus-visible:ring-offset-0"
