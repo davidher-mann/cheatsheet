@@ -142,6 +142,7 @@ function createTestEnv(db: D1Database, overrides?: Partial<Env>): Env {
     ASSETS: {
       fetch: async () => new Response("<html>SPA</html>", { status: 200 }),
     } as unknown as Fetcher,
+    SESSION_HASH_SALT: "test-salt",
     ...overrides,
   };
 }
@@ -1304,6 +1305,54 @@ test("visits are counted by the tracker's in-memory session id, not by browser t
 
   const overview = await worker.fetch(new Request(`${SITE}/api/usage/overview?days=7`), env, dummyCtx);
   assert.equal(((await overview.json()) as UsageOverviewResponse).pipeline.uniqueSessions, 2);
+});
+
+test("the client IP enters the session hash only together with a salt, and the salt changes the hash", async () => {
+  // A sender that is not the page's tracker: no `sid`, no SP-Anonymous header.
+  const send = (env: Env, page: string, ip: string) =>
+    postBatch(env, [{ e: "pv", aid: "snowplow-cheatsheet", p: "web", url: `${SITE}/`, page }], {
+      "CF-Connecting-IP": ip,
+      "User-Agent": "curl/8.7.1",
+    });
+  const stored = (raw: DatabaseSync) =>
+    raw
+      .prepare("SELECT page_title, event_date, ephemeral_session_hash AS hash FROM atomic_events ORDER BY page_title")
+      .all() as Array<{ page_title: string; event_date: string; hash: string }>;
+
+  // (a) Without a salt (the secret is absent, or empty) the IP is left out: two IPs, one hash.
+  for (const missingSalt of [undefined, ""]) {
+    const { db, raw } = createSqliteD1();
+    const env = createTestEnv(db, { SESSION_HASH_SALT: missingSalt });
+    assert.equal((await send(env, "1", "203.0.113.1")).status, 200);
+    assert.equal((await send(env, "2", "198.51.100.2")).status, 200);
+    const rows = stored(raw);
+    assert.equal(rows.length, 2, "no event is lost without a salt");
+    assert.equal(rows[0].hash, rows[1].hash, "without a salt, the IP must not influence the hash");
+  }
+
+  // (b) With a salt, the IP tells two senders without a `sid` apart.
+  {
+    const { db, raw } = createSqliteD1();
+    const env = createTestEnv(db, { SESSION_HASH_SALT: "salt-a" });
+    await send(env, "1", "203.0.113.1");
+    await send(env, "2", "198.51.100.2");
+    await send(env, "3", "203.0.113.1");
+    const rows = stored(raw);
+    assert.equal(rows.length, 3);
+    assert.notEqual(rows[0].hash, rows[1].hash, "with a salt, different IPs are different sessions");
+    assert.equal(rows[0].hash, rows[2].hash, "with a salt, the same IP is the same session");
+  }
+
+  // (c) The same request (IP, user agent, date) under two salts: the salt is part of the hash.
+  {
+    const { db, raw } = createSqliteD1();
+    await send(createTestEnv(db, { SESSION_HASH_SALT: "salt-a" }), "1", "203.0.113.1");
+    await send(createTestEnv(db, { SESSION_HASH_SALT: "salt-b" }), "2", "203.0.113.1");
+    const rows = stored(raw);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].event_date, rows[1].event_date);
+    assert.notEqual(rows[0].hash, rows[1].hash, "a different salt must give a different hash");
+  }
 });
 
 test("a fresh overview is never cached by the browser; the default one still is", async () => {

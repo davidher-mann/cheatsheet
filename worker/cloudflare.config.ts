@@ -40,6 +40,11 @@ export default defineConfig(({ mode }) => ({
         namespace: "1001",
         simple: { limit: 120, period: 60 },
       }),
+      // Mixed into the daily session hash. Required. Set it with `npm run deploy:new-salt`
+      // (see README). Never commit the value. `cf deploy --dry-run` passes without it; whether
+      // a real deploy refuses a missing salt is not tested yet (README, "Deploying"). Without a
+      // salt the Worker still runs and leaves the IP address out of the hash.
+      SESSION_HASH_SALT: bindings.secret(),
     },
     triggers: [
       triggers.scheduled({ schedule: "0 * * * *" }),

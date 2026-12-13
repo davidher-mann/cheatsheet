@@ -147,7 +147,11 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
 function buildEdgeContext(request: Request, url: URL, env: Env): EdgeRequestContext {
   const cf = (request as Request & { cf?: IncomingRequestCfProperties }).cf;
   const serverAnonymised = request.headers.get("SP-Anonymous") !== null;
-  const ipSeed = serverAnonymised
+  // SESSION_HASH_SALT is a required secret, but in local development it can be absent at runtime.
+  // Without a salt the IP address never enters the hash: senders without a `sid` are then counted
+  // per user agent and day instead of per IP.
+  const salt = env.SESSION_HASH_SALT || "";
+  const ipSeed = serverAnonymised || !salt
     ? "sp-anonymous"
     : request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "local";
 
@@ -158,7 +162,7 @@ function buildEdgeContext(request: Request, url: URL, env: Env): EdgeRequestCont
     continent: typeof cf?.continent === "string" ? cf.continent : "XX",
     timezone: typeof cf?.timezone === "string" ? cf.timezone : null,
     clientIpHashSeed: ipSeed,
-    sessionHashSalt: env.SESSION_HASH_SALT || "",
+    sessionHashSalt: salt,
     host: url.hostname,
   };
 }
