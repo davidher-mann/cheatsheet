@@ -21,8 +21,8 @@ export const applyTheme = (theme: Theme): void => {
     }
 };
 
-// The theme the page shows right now, for code outside the home page's theme state (the tracking
-// context, /usage). Read from the page, not from storage: storage can be unavailable (private
+// The theme the page shows right now, for code outside a page's theme state (the tracking
+// context). Read from the page, not from storage: storage can be unavailable (private
 // mode), and then the saved value would not follow a theme the visitor has just switched.
 export const isDarkMode = (): boolean => document.documentElement.classList.contains('dark');
 
