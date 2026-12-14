@@ -3,9 +3,6 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
 import Decode, { EXAMPLE_REQUEST, clearSchemaCache, highlightJson, igluCentral } from './decode';
 
-// use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
-jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
-
 const POST_BODY = JSON.stringify({
     schema: 'iglu:com.snowplowanalytics.snowplow/payload_data/jsonschema/1-0-4',
     data: [
