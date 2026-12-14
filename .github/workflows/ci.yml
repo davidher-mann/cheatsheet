@@ -13,7 +13,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
 
       - name: Install frontend dependencies
         run: npm ci
@@ -42,7 +42,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
 
       - name: Start official Snowplow Micro with local Iglu schemas
         run: docker compose -f snowplow-micro/docker-compose.yml up -d
