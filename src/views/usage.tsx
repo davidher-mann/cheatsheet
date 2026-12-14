@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ReactComponent as Logo } from '../images/logo.svg';
+import { useHistory } from 'react-router-dom';
+import Header from '../components/header';
 import Footer from '../components/footer';
 import TimelineChart from '../components/usage/TimelineChart';
 import HorizontalBars from '../components/usage/HorizontalBars';
@@ -8,9 +8,13 @@ import ProtocolInspector from '../components/usage/ProtocolInspector';
 import PipelineLab from '../components/usage/PipelineLab';
 import { CapturedTP2Event, subscribeEventLog } from '../tracking/eventLog';
 import { CHEATSHEET_VERSION, SCHEMA_CATALOG } from '../tracking/schemas';
-import { trackRoutePageView } from '../tracking/snowplow';
+import { trackRoutePageView, updateCheatsheetContext } from '../tracking/snowplow';
 import { UsageOverviewData } from '../types/usage';
-import { isDarkMode } from '../utils/theme';
+import { looksLikeRequest } from '../utils/decode/decode';
+import { isActiveSearch } from '../utils/filterCheatsheet';
+import { withSearchParam } from '../utils/parameterLink';
+import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
+import { DecodeLocationState } from './decode';
 
 // A little longer than the collector's pause between two fresh computations (FRESH_COOLDOWN_MS).
 const FRESH_FOLLOW_UP_MS = 5500;
@@ -223,6 +227,9 @@ const KpiCard = ({
 );
 
 const Usage = () => {
+    const history = useHistory();
+    const [search, setSearch] = useState('');
+    const [theme, setTheme] = useState<Theme>(getInitialTheme);
     const [windowDays, setWindowDays] = useState<number>(30);
     const [remoteData, setRemoteData] = useState<UsageOverviewData | null>(null);
     const [loading, setLoading] = useState<boolean>(true);
@@ -235,6 +242,12 @@ const Usage = () => {
     // The timeframe as it is when a delayed refresh runs, not as it was when the refresh was planned.
     const windowDaysRef = useRef<number>(windowDays);
     windowDaysRef.current = windowDays;
+
+    // Before the page view below, which reads the theme from the page.
+    useEffect(() => {
+        applyTheme(theme);
+        updateCheatsheetContext({ theme });
+    }, [theme]);
 
     useEffect(() => {
         isMountedRef.current = true;
@@ -314,70 +327,77 @@ const Usage = () => {
         [remoteData, localEvents, windowDays]
     );
 
-    const dark = isDarkMode();
-
     return (
-        <main className={`tracking-wide font-roboto min-h-screen flex flex-col ${dark ? 'dark bg-gray-900 text-gray-100' : 'bg-gray-50 text-gray-900'}`}>
-            {/* Header matching SearchBar visual grammar */}
-            <header className="bg-white border-b dark:bg-gray-900 dark:border-gray-700 sticky top-0 z-40">
-                <div className="container px-4 py-4 mx-auto">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Link to="/" className="flex items-center">
-                                <Logo className="object-cover object-left h-8 text-gray-800 dark:text-white" />
-                            </Link>
-                            <h1 className="flex items-center pl-2 text-lg text-gray-600 border-l border-gray-400 dark:border-gray-700 dark:text-gray-300">
-                                Live Usage
-                                <span className="flex items-center h-5 px-2 ml-2 text-xs font-bold text-white rounded-md bg-primary">
-                                    TP2 + Iglu + D1
-                                </span>
-                            </h1>
+        <div className="flex flex-col min-h-screen font-sans">
+            {/* The same header as on the cheat sheet and on /decode. A search goes to the cheat sheet
+                once it is finished (Enter, or a picked suggestion); a pasted tracker request goes to
+                the decoder as router state, so it never reaches a URL. Nothing typed here is tracked. */}
+            <Header
+                search={search}
+                onSearch={(value, immediate) => {
+                    const query = value.trim();
+                    if (looksLikeRequest(query)) {
+                        const state: DecodeLocationState = { input: query };
+                        setSearch('');
+                        history.push('/decode', state);
+                        return;
+                    }
+                    setSearch(value);
+                    if (immediate && isActiveSearch(query)) {
+                        history.push(`/${withSearchParam('', query)}`);
+                    }
+                }}
+                onClearSearch={() => setSearch('')}
+                autoFocusSearch={false}
+                theme={theme}
+                onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            />
+
+            <main className="flex-1 w-full px-4 mx-auto max-w-screen-2xl sm:px-6">
+                {/* Page title, with the controls that used to sit in the page's own header */}
+                <div className="flex flex-col gap-4 pt-6 pb-6 sm:pt-14 sm:pb-8 lg:flex-row lg:items-end lg:justify-between">
+                    <h1 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-2xl font-bold tracking-tight text-gray-900 sm:text-4xl dark:text-white">
+                        Live Usage
+                        <span className="inline-flex items-center h-6 px-2 text-xs font-bold tracking-wide text-white rounded-md bg-primary">
+                            TP2 + Iglu + D1
+                        </span>
+                    </h1>
+
+                    <div className="flex flex-wrap items-center gap-2 tracking-wide">
+                        <div
+                            role="group"
+                            aria-label="Analytics timeframe"
+                            className="inline-flex overflow-hidden border border-gray-300 rounded-md dark:border-gray-700"
+                        >
+                            {[7, 30, 90].map((d) => (
+                                <button
+                                    key={d}
+                                    type="button"
+                                    aria-pressed={windowDays === d}
+                                    onClick={() => setWindowDays(d)}
+                                    className={`px-3 py-1.5 text-xs font-mono transition-colors ${
+                                        windowDays === d
+                                            ? 'bg-primary text-white font-semibold'
+                                            : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
+                                    }`}
+                                >
+                                    {d}d
+                                </button>
+                            ))}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div
-                                role="group"
-                                aria-label="Analytics timeframe"
-                                className="inline-flex overflow-hidden border border-gray-300 rounded-md dark:border-gray-700"
-                            >
-                                {[7, 30, 90].map((d) => (
-                                    <button
-                                        key={d}
-                                        type="button"
-                                        aria-pressed={windowDays === d}
-                                        onClick={() => setWindowDays(d)}
-                                        className={`px-3 py-1.5 text-xs font-mono transition-colors ${
-                                            windowDays === d
-                                                ? 'bg-primary text-white font-semibold'
-                                                : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
-                                        }`}
-                                    >
-                                        {d}d
-                                    </button>
-                                ))}
-                            </div>
-
-                            <button
-                                type="button"
-                                onClick={() => fetchOverview(windowDays, true)}
-                                disabled={loading}
-                                className="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-300 rounded-md hover:bg-gray-100 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-800 disabled:opacity-50"
-                            >
-                                {loading ? 'Refreshing...' : 'Refresh'}
-                            </button>
-
-                            <Link
-                                to="/"
-                                className="px-4 py-1.5 text-xs font-medium text-white rounded-md bg-primary hover:bg-primary/80"
-                            >
-                                ← Back to Cheatsheet
-                            </Link>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={() => fetchOverview(windowDays, true)}
+                            disabled={loading}
+                            className="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-300 rounded-md hover:bg-gray-100 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-800 disabled:opacity-50"
+                        >
+                            {loading ? 'Refreshing...' : 'Refresh'}
+                        </button>
                     </div>
                 </div>
-            </header>
 
-            <div className="container px-4 py-8 mx-auto space-y-8 flex-1">
+                <div className="tracking-wide space-y-8">
                 {/* Pipeline Mode Status Banner */}
                 <section className={`p-4 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-3 ${
                     mode === 'live'
@@ -463,7 +483,7 @@ const Usage = () => {
                             Most Interacted Snowplow Parameters
                         </h2>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                            Powered by <code className="font-mono">iglu:digital.hermann/parameter_interaction/jsonschema/1-0-0</code>
+                            Powered by <code className="font-mono break-all">iglu:digital.hermann/parameter_interaction/jsonschema/1-0-0</code>
                         </p>
                         {data.topParameters.length === 0 ? (
                             <p className="mt-4 text-xs italic text-gray-500 dark:text-gray-400">
@@ -721,10 +741,11 @@ const Usage = () => {
                         </ul>
                     </div>
                 </section>
-            </div>
+                </div>
+            </main>
 
             <Footer />
-        </main>
+        </div>
     );
 };
 
