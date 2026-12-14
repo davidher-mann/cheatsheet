@@ -17,6 +17,7 @@ Built with React, TypeScript and Tailwind CSS, based on the [Tailwind Components
 ```
 npm install
 ```
+Use Node 24, the version CI runs on. On Node 22 the install step of CI (`npm ci`) did not pass.
 
 ### Compiles and hot-reloads for development
 ```
