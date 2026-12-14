@@ -15,7 +15,7 @@ Built with React, TypeScript and Tailwind CSS, based on the [Tailwind Components
 
 ## Project setup
 ```
-npm install --legacy-peer-deps
+npm install
 ```
 
 ### Compiles and hot-reloads for development

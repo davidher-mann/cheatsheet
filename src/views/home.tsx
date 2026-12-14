@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
-import { dispatch } from 'use-bus';
 
 import Category from '../modules/models/category';
 import cheatsheetData from '../modules/cheatsheet.json';
@@ -10,6 +9,7 @@ import { formatCheckDate } from '../utils/formatCheckDate';
 import { looksLikeRequest } from '../utils/decode/decode';
 import { readSearchParam, withSearchParam } from '../utils/parameterLink';
 import { Theme, applyTheme, getInitialTheme } from '../utils/theme';
+import { dispatch } from '../utils/bus';
 import {
     trackBulkAction,
     trackCheatsheetSearch,

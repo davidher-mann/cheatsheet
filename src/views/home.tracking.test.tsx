@@ -10,8 +10,6 @@ import {
     updateCheatsheetContext,
 } from '../tracking/snowplow';
 
-// use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
-jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
 jest.mock('../tracking/snowplow', () => ({
     trackBulkAction: jest.fn(),
     trackCheatsheetSearch: jest.fn(),
@@ -93,6 +91,19 @@ describe('Home usage tracking', () => {
         fireEvent.click(screen.getByRole('button', { name: /clear/i }));
         expect((trackBulkAction as jest.Mock).mock.calls.map(([action]) => action))
             .toEqual(['expand_all', 'collapse_all', 'clear_search']);
+    });
+
+    test('"Expand all" opens every parameter and "Collapse all" closes them, without a parameter interaction', () => {
+        renderHome();
+        const openPanels = () => document.querySelectorAll('[id^="panel-"]:not([hidden])').length;
+        const panels = document.querySelectorAll('[id^="panel-"]').length;
+        expect(panels).toBeGreaterThan(0);
+        expect(openPanels()).toBe(0);
+        fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+        expect(openPanels()).toBe(panels);
+        fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+        expect(openPanels()).toBe(0);
+        expect(trackParameterInteraction).not.toHaveBeenCalled();
     });
 
     test('a pasted tracker request is never tracked: not as a search, not when handed to the decoder', () => {

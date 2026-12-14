@@ -6,7 +6,7 @@ import Highlight from './highlight';
 import CopyLinkButton from './copyLinkButton';
 import { isActiveSearch, matchingColumnName, parseQuery } from '../utils/filterCheatsheet';
 import { ChevronRightIcon, ExternalLinkIcon } from './icons';
-import useBus from 'use-bus';
+import useBus from '../utils/bus';
 import { trackParameterInteraction } from '../tracking/snowplow';
 import { ParameterAction } from '../tracking/schemas';
 
