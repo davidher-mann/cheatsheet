@@ -4,8 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 import Decode, { EXAMPLE_REQUEST } from './decode';
 import * as tracking from '../tracking/snowplow';
 
-// use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
-jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
 jest.mock('../tracking/snowplow', () => ({
     trackBulkAction: jest.fn(),
     trackCheatsheetSearch: jest.fn(),

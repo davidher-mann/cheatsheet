@@ -3,9 +3,6 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
 import Home from './home';
 
-// use-bus ships as an ES module that Jest doesn't transform (jest.mock is hoisted above the imports).
-jest.mock('use-bus', () => ({ __esModule: true, default: () => {}, dispatch: () => {} }));
-
 const status = () => document.querySelector('[aria-live="polite"]')?.textContent;
 
 describe('Home search debounce', () => {

@@ -1,8 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-jest.mock('use-bus', () => () => {});
-
 import Category from './category';
 import CategoryModel from '../modules/models/category';
 
