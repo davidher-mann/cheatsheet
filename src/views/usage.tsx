@@ -483,7 +483,7 @@ const Usage = () => {
                             Most Interacted Snowplow Parameters
                         </h2>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                            Powered by <code className="font-mono">iglu:digital.hermann/parameter_interaction/jsonschema/1-0-0</code>
+                            Powered by <code className="font-mono break-all">iglu:digital.hermann/parameter_interaction/jsonschema/1-0-0</code>
                         </p>
                         {data.topParameters.length === 0 ? (
                             <p className="mt-4 text-xs italic text-gray-500 dark:text-gray-400">
